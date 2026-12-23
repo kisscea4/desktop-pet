@@ -8,17 +8,16 @@ Windows 작업 표시줄 위를 돌아다니는 도트 동물입니다. 고래, 
 
 ## 설치
 
-Windows 11과 Python 3.11 이상이 필요합니다. PowerShell에서 차례로 실행합니다.
+Windows 11과 Python 3.11 이상이 필요합니다.
 
-```powershell
-git clone https://github.com/kisscea4/desktop-pet.git
-cd desktop-pet
-python -m pip install -r requirements.txt
-python autostart.py on
-python autostart.py run
-```
+1. Python이 없으면 [python.org](https://www.python.org/downloads/)에서 설치합니다. 첫 화면에서 **Add python.exe to PATH**를 꼭 체크하세요.
+2. 이 페이지에서 초록색 **Code** 버튼 → **Download ZIP**을 눌러 받습니다. ZIP 파일을 직접 받았다면 그 파일을 쓰면 됩니다.
+3. ZIP을 오른쪽 클릭해 **압축 풀기**를 하고, 지우지 않을 곳(예: 문서)에 폴더를 둡니다.
+4. 폴더 안의 **install.bat**을 더블클릭합니다. 필요한 파일을 받느라 처음에는 잠시 걸립니다.
 
-`autostart.py on`은 로그인할 때 자동으로 뜨게 등록합니다. 한 번만 띄우려면 마지막 두 줄 대신 `pythonw pet.py`를 실행하세요.
+작업 표시줄 위에 동물이 나타나면 끝입니다. 다음 로그인부터는 자동으로 뜹니다.
+
+자동 시작 없이 한 번만 띄우려면 PowerShell에서 `python -m pip install -r requirements.txt` 다음에 `pythonw pet.py`를 실행하세요.
 
 ## 사용법
 
@@ -65,15 +64,11 @@ python autostart.py run
 
 ## 제거
 
-```powershell
-python autostart.py off
-```
-
-동물을 오른쪽 클릭해 **종료**한 뒤 폴더를 지우면 됩니다.
+**uninstall.bat**을 더블클릭하고, 동물을 오른쪽 클릭해 **종료**한 뒤 폴더를 지우면 됩니다.
 
 ## 개인정보
 
-인터넷에 연결하지 않고, 아무 정보도 모으거나 보내지 않습니다. 설정과 메모는 폴더 안의 `settings.json`에만 저장됩니다. 쉬는 시간 알림은 마지막으로 키보드나 마우스를 쓴 시각만 보고, 무엇을 입력했는지는 보지 않습니다.
+설치할 때 필요한 파일을 받는 것 말고는 인터넷에 연결하지 않고, 아무 정보도 모으거나 보내지 않습니다. 설정과 메모는 폴더 안의 `settings.json`에만 저장됩니다. 쉬는 시간 알림은 마지막으로 키보드나 마우스를 쓴 시각만 보고, 무엇을 입력했는지는 보지 않습니다.
 
 ## 시험
 
