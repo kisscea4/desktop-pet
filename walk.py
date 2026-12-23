@@ -1,26 +1,51 @@
-"""걸어갈 때의 옆모습. 오른쪽으로 걷고, t(0~3)는 발걸음 네 장면이다. 색은 pets.py의 원래 색과 같아야 색 바꾸기가 된다."""
+"""걸어갈 때의 옆모습. 오른쪽으로 걷는다. t(0~FRAMES-1)는 걸음의 장면 번호다. 색은 pets.py의 원래 색과 같아야 색 바꾸기가 된다."""
+import math
+
 from canvas import BR, BR2, C, FACE, GOLD, K, PINK, RED, WHT, big_eye, crown
 
-STEP = (-3, 0), (0, 2), (3, 0), (0, 0)     # 장면마다 발의 (앞뒤, 들어 올린 높이)
-STRIDE = 3                                 # 한 장면 동안 나아가는 칸 수. 발이 미끄러져 보이지 않는다
+FRAMES = 10                                # 한 걸음의 장면 수. 한 칸 나아갈 때마다 한 장면이라 발이 미끄러지지 않는다
+REACH, STANCE = 3, .6                      # 발이 앞뒤로 닿는 칸 수, 한 걸음 중 땅을 딛고 있는 비율
 HOP = 20                                   # 토끼가 한 번 뛰는 칸 수
+PACE = {"rabbit": .8}                      # 고래·벌에 견준 걷는 빠르기. 없으면 SLOW
+SLOW = .55
 CAPE = {"hamster": RED, "monkey": RED, "rabbit": (70, 84, 170), "cat": (150, 60, 120), "squirrel": (40, 120, 96), "penguin": (120, 72, 180)}
 
 
-def leg(c, x, phase, col, top=26, w=4, sock=None):
-    dx, up = STEP[phase % 4]
-    c.p([(x, top), (x + w - 1, top), (x + w - 1 + dx, 33 - up), (x + dx, 33 - up)], col)
-    c.r((x + dx, 32 - up, x + w + dx, 33 - up), sock or col, True)
+def foot_at(t, lag):
+    """발의 (앞뒤, 높이). 딛는 동안 몸 아래로 밀려나고, 나머지 동안 들어서 앞으로 옮긴다."""
+    u = (t / FRAMES - lag) % 1
+    if u < STANCE:
+        return round(REACH - 2 * REACH * u / STANCE), 0
+    k = (u - STANCE) / (1 - STANCE)
+    return round(-REACH + 2 * REACH * (.5 - .5 * math.cos(math.pi * k))), round(2 * math.sin(math.pi * k))
 
 
-def legs(c, t, back, front, col, far, sock=None, near=True):
-    """네 발. 대각선끼리 함께 움직인다. near가 아니면 몸 뒤로 보이는 두 발"""
-    if near:
-        leg(c, back, t, col, sock=sock)
-        leg(c, front, t + 2, col, sock=sock)
-    else:
-        leg(c, back + 3, t + 2, far, sock=sock)
-        leg(c, front + 3, t, far, sock=sock)
+def leg(c, x, t, lag, col, sock=None, top=24):
+    """짧고 둥근 다리. 몸보다 먼저 그려서 위쪽은 몸에 가려진다."""
+    dx, up = foot_at(t, lag)
+    c.p([(x, top), (x + 4, top), (x + 4 + dx, 31 - up), (x + dx, 31 - up)], col)
+    c.e((x - 1 + dx, 30 - up, x + 5 + dx, 33 - up), sock or col)
+    c.r((x + 1 + dx, 28 - up, x + 3 + dx, 30 - up), col)       # 발목의 선을 지워 다리와 발을 잇는다
+    if sock:
+        c.r((x + dx, 30 - up, x + 4 + dx, 31 - up), sock)
+
+
+def legs(c, t, back, front, col, far, sock=None):
+    """뒷발 → 같은 쪽 앞발 → 반대쪽 뒷발 → 반대쪽 앞발 순서로 딛는다."""
+    dim = sock and tuple(round(v * .84) for v in sock)             # 먼 쪽 발은 조금 어둡다
+    leg(c, back + 4, t, .5, far, dim)
+    leg(c, front + 4, t, .75, far, dim)
+    leg(c, back, t, 0, col, sock)
+    leg(c, front, t, .25, col, sock)
+
+
+def bob(t):
+    """한 걸음에 두 번 오르내리는 몸"""
+    return round(.5 + .5 * math.sin(4 * math.pi * t / FRAMES))
+
+
+def sway(t):
+    return round(1.6 * math.sin(2 * math.pi * t / FRAMES))
 
 
 def cape(c, pet, y=17):
@@ -36,15 +61,15 @@ def collar(c, y=22):
 def hamster(st, t, eye):
     c = C()
     B, L, S, cream = (240, 172, 98), (250, 196, 130), (206, 126, 62), (255, 246, 228)
-    up = t % 2
-    legs(c, t, 9, 22, S, S, PINK, False)
+    up = bob(t)
+    legs(c, t, 8, 21, B, S, PINK)
     c.e((3, 23 - up, 7, 27 - up), PINK)
     b = c.e((5, 10 - up, 31, 31 - up), B)
     c.e((8, 11 - up, 27, 19 - up), L, False, b)
     c.e((10, 23 - up, 30, 37 - up), cream, False, b)
     if st == 3:
         cape(c, "hamster", 14 - up)
-    legs(c, t, 9, 21, L, S, PINK)
+    up = bob(t - 1)                            # 머리는 몸보다 조금 늦게 따라온다
     c.e((20, 5 - up, 27, 13 - up), S)
     h = c.e((17, 8 - up, 36, 26 - up), B)
     c.e((22, 7 - up, 27, 12 - up), PINK, False)
@@ -68,17 +93,17 @@ def penguin(st, t, eye):
     c = C()
     B, L = ((136, 150, 172), (170, 184, 204)) if st == 0 else ((44, 62, 110), (78, 104, 164))
     foot = (250, 160, 60)
-    lean = (0, 1, 0, -1)[t % 4]                # 뒤뚱뒤뚱
-    leg(c, 20, t + 2, foot, 28, 4)
+    lean = sway(t)
+    leg(c, 19, t, .5, (212, 128, 44))
+    leg(c, 17, t, 0, foot)
     if st == 3:
         c.p([(14, 15), (22, 15), (16, 31), (5, 31)], CAPE["penguin"])
         c.l([(6, 30), (15, 30)], GOLD)
-    c.p([(12, 26), (7, 31), (13, 31)], B)
-    b = c.e((10, 5, 30, 32), B)
+    c.p([(12, 24), (7, 29), (13, 29)], B)
+    b = c.e((10, 5, 30, 30), B)
     c.e((12, 6, 21, 15), L, False, b)
     c.e((20, 14, 36, 34), WHT, False, b)
     c.e((21, 7, 34, 20), WHT, False, b)
-    leg(c, 17, t, foot, 30, 4)
     if st == 0:
         c.l([(19, 4), (18, 2)], K)
         c.l([(21, 4), (22, 1)], K)
@@ -94,21 +119,21 @@ def penguin(st, t, eye):
         c.p([(22, 6), (17, 0), (21, 2), (24, 6)], GOLD)
     if st == 3:
         crown(c, 17, 6)
-    c.p([(16, 17), (20, 17), (19 + lean * 3, 27), (15 + lean * 3, 25)], L)
+    c.p([(16, 17), (20, 17), (19 + lean, 27), (15 + lean, 25)], L)
     return c.im
 
 
 def monkey(st, t, eye):
     c = C()
-    up = t % 2
-    c.l([(9, 21 - up), (4, 19), (2, 13), (5, 9), (8, 11)], BR, 2, True)
-    legs(c, t, 9, 21, BR, BR, FACE, False)
-    b = c.e((6, 15 - up, 28, 28 - up), BR)
+    up, w = bob(t), sway(t)
+    c.l([(9, 21 - up), (4, 19), (2, 13), (4 + w, 9), (7 + w, 10)], BR, 2, True)
+    legs(c, t, 7, 20, BR, (112, 66, 40), FACE)
+    b = c.e((6, 15 - up, 28, 30 - up), BR)
     c.e((8, 16 - up, 24, 21 - up), BR2, False, b)
     c.e((11, 24 - up, 26, 32 - up), FACE, False, b)
     if st == 3:
         cape(c, "monkey", 15 - up)
-    legs(c, t, 8, 21, BR2, BR, FACE)
+    up = bob(t - 1)
     h = c.e((18, 3 - up, 36, 21 - up), BR)
     c.e((20, 4 - up, 31, 9 - up), BR2, False, h)
     c.e((27, 12 - up, 38, 21 - up), FACE)
@@ -174,20 +199,20 @@ def rabbit(st, t, eye):
 def cat(st, t, eye):
     c = C()
     B, L, S = (238, 156, 78), (250, 186, 116), (200, 112, 48)
-    up, boot = t % 2, (150, 84, 50) if st == 2 else WHT
-    sway = (0, 1, 0, -1)[t % 4]
-    c.l([(9, 20), (5, 17), (3, 12), (4 + sway, 6)], B, 3, True)
+    up, boot = bob(t), (150, 84, 50) if st == 2 else WHT
+    w = sway(t)
+    c.l([(10, 21 - up), (5, 18), (3, 13), (4 + w // 2, 9), (5 + w, 5)], B, 3, True)
     c.l([(2, 13), (5, 13)], S)
     c.l([(2, 10), (5, 10)], S)
-    legs(c, t, 8, 21, S, S, boot, False)
-    b = c.e((6, 15 - up, 29, 28 - up), B)
-    c.e((9, 24 - up, 30, 33 - up), WHT, False, b)
+    legs(c, t, 7, 20, B, S, boot)
+    b = c.e((6, 16 - up, 29, 30 - up), B)
+    c.e((11, 26 - up, 30, 36 - up), WHT, False, b)
     for x in (11, 15, 19):
-        c.l([(x, 15 - up), (x - 1, 20 - up)], S, clip=b)
+        c.l([(x, 16 - up), (x - 1, 21 - up)], S, clip=b)
     c.l([(9, 17 - up), (9, 18 - up)], L, clip=b)
     if st == 3:
         cape(c, "cat", 16 - up)
-    legs(c, t, 7, 21, B, S, boot)
+    up = bob(t - 1)
     c.p([(22, 11 - up), (19, 2 - up), (28, 7 - up)], B)
     c.p([(23, 9 - up), (21, 5 - up), (26, 7 - up)], PINK, False)
     c.p([(29, 8 - up), (33, 2 - up), (35, 10 - up)], B)
@@ -220,19 +245,19 @@ def cat(st, t, eye):
 def squirrel(st, t, eye):
     c = C()
     B, L, S, cream = (192, 116, 64), (226, 158, 100), (112, 62, 38), (255, 238, 212)
-    up, sway = t % 2, (0, 1, 0, -1)[t % 4]
-    m = c.part(lambda d: (d.ellipse((1, 4 + sway, 13, 17 + sway), fill=255), d.ellipse((2, 10, 12, 27), fill=255)), B)
-    c.l([(5, 24), (5, 12), (7, 8 + sway)], S, 2, clip=m)
-    c.l([(9, 25), (9, 14), (10, 10 + sway)], L, 2, clip=m)
-    legs(c, t, 10, 22, S, S, None, False)
-    b = c.e((8, 16 - up, 30, 28 - up), B)
-    c.e((12, 24 - up, 30, 33 - up), cream, False, b)
+    up, w = bob(t), sway(t) // 2
+    m = c.part(lambda d: (d.ellipse((1, 4 + w, 13, 17 + w), fill=255), d.ellipse((2, 10, 12, 27), fill=255)), B)
+    c.l([(5, 24), (5, 12), (7, 8 + w)], S, 2, clip=m)
+    c.l([(9, 25), (9, 14), (10, 10 + w)], L, 2, clip=m)
+    legs(c, t, 9, 21, B, S, L)
+    b = c.e((8, 16 - up, 30, 30 - up), B)
+    c.e((13, 25 - up, 30, 36 - up), cream, False, b)
     c.l([(10, 20 - up), (24, 18 - up)], S, 1, clip=b)              # 등의 줄무늬
     c.l([(10, 21 - up), (24, 19 - up)], cream, 1, clip=b)
     c.l([(10, 22 - up), (24, 20 - up)], S, 1, clip=b)
     if st == 3:
         cape(c, "squirrel", 16 - up)
-    legs(c, t, 10, 22, L, S)
+    up = bob(t - 1)
     c.p([(22, 11 - up), (21, 3 - up), (27, 8 - up)], B)
     c.p([(23, 9 - up), (22, 5 - up), (25, 8 - up)], PINK, False)
     h = c.e((19, 7 - up, 37, 23 - up), B)

@@ -37,6 +37,7 @@ WIN_W, WIN_H = 500, 420              # 동물을 가운데 두고 위아래로 �
 EVOLVE_SEC = 3
 JUMP_EVERY = (40, 100)               # 돌아다니는 동안 자동 재주 사이의 간격(초)
 LOOK_EVERY, LOOK_FOR = (5, 12), (2.2, 4)       # 걷다가 멈춰서 쳐다보기까지의 간격과 쳐다보는 시간(초)
+TURN_SEC = .22                       # 돌아설 때 정면을 보이는 시간
 CLICK_WAIT_MS = 230
 FALL_GRAVITY, SPLASH_SEC = 1500, 1.4   # 공중에 놓았을 때 떨어지는 가속도(px/초²), 착지 물방울이 보이는 시간
 AWAKE_SEC = 600                      # 깨우면 할 일이 없어도 이만큼 돌아다닌다
@@ -136,6 +137,7 @@ class Pet(QWidget):
         self.next_jump = time.monotonic() + random.uniform(15, 40)
         self.look_at, self.look_end, self.next_look = -99, -99, time.monotonic() + random.uniform(*LOOK_EVERY)
         self.walked = 0                        # 옆모습으로 걸은 거리(칸). 발걸음 장면을 정한다
+        self.gait, self.turn_at = 0, -99       # 걷는 힘 0~1(서서히 출발하고 멈춘다), 돌아선 시각
         self.napping, self.nap_at = False, time.monotonic() + random.uniform(*AWAKE_FOR)
         self.dir, self.last = -1, time.monotonic()
         self.hidden_until = 0
@@ -273,6 +275,12 @@ class Pet(QWidget):
             self.next_look = max(now, self.look_end) + (random.uniform(*LOOK_EVERY) if now < self.look_end else 0)
         return now < self.look_end
 
+    def stroll(self):
+        """걷는 동물은 고래보다 느긋하다. 토끼는 웅크릴 때 느리고 뛰는 동안 빠르다."""
+        if self.pet not in walk.SIDE:
+            return 1
+        return walk.PACE.get(self.pet, walk.SLOW) * (1 if self.pet != "rabbit" else .5 if self.hop() < .18 else 1.25)
+
     def hop(self):
         """토끼가 이번 뜀에서 어디쯤인가(0~1). 다른 동물은 늘 0"""
         return self.walked / walk.HOP % 1 if self.pet == "rabbit" else 0
@@ -294,7 +302,7 @@ class Pet(QWidget):
         """깨어 있으면 돌아다니고, 쉴 때는 작업 표시줄 위로 내려가 방해되지 않게 있는다."""
         w, _ = self.size_px()
         if self.action == "work":
-            step = self.pace() * dt * (1.6 if time.monotonic() - self.jump_at < self.trick_sec() else 1)
+            step = self.pace() * dt * self.stroll() * (1.6 if time.monotonic() - self.jump_at < self.trick_sec() else 1)
             follow = self.roam != "all"
             if self.target is None or math.dist(self.target, (self.x, self.target[1] if follow else self.y0)) <= step + 1:
                 self.target = self.new_target()
@@ -341,12 +349,19 @@ class Pet(QWidget):
             if not self.press:
                 self.drop_down(dt, now)
         elif not self.press and not self.click.isActive() and not self.busy() and not still and self.alert_at is None and now - self.evolve_at > EVOLVE_SEC \
-                and now - self.fountain_at > effects.FOUNTAIN_SEC and now - self.pat_at > PAT_SEC and not self.looking(now):
-            before = self.x
-            self.swim(dt)
-            if abs(self.x - before) > .1:
+                and now - self.fountain_at > effects.FOUNTAIN_SEC and now - self.pat_at > PAT_SEC:
+            before, facing = self.x, self.dir
+            want = 0 if self.looking(now) or now - self.turn_at < TURN_SEC else 1
+            self.gait += max(-dt / .35, min(dt / .35, want - self.gait))
+            if self.gait > 0:
+                self.swim(dt * self.gait)
+            if self.dir != facing and self.pet in walk.SIDE:       # 정면을 거쳐서 돌아선다
+                self.turn_at, self.gait = now, 0
+            if abs(self.x - before) > .02:
                 self.moved_at = now
                 self.walked += abs(self.x - before) / self.scale
+        else:
+            self.gait = 0
         self.place()
         self.update()
 
@@ -520,7 +535,7 @@ class Pet(QWidget):
             stage = self.stage if int(since * (2 + since * 4)) % 2 else self.old_stage
         elif since < EVOLVE_SEC + 2 or t - self.fountain_at < effects.FOUNTAIN_SEC or t - self.jump_at < self.trick_sec():
             eye = "happy"
-        front = t < self.look_end and a == "work" and not white and not t - self.jump_at < self.trick_sec()
+        front = (t < self.look_end and self.gait == 0 or t - self.turn_at < TURN_SEC) and a == "work" and not white and not t - self.jump_at < self.trick_sec()
         if self.pet == "whale":
             args = int(t * rate) % 4, eye, round(spout, 1), a == "full", stage, self.theme, white, front
         else:                                  # 걷거나 재주를 부릴 때만 발을 움직인다. 벌은 깨어 있으면 늘 날갯짓한다
@@ -530,8 +545,8 @@ class Pet(QWidget):
             asleep = a in ASLEEP and not jump < self.trick_sec()
             moving = self.pet == "bee" and not asleep or jump < self.trick_sec() and pose != "hold" or t - self.moved_at < .15
             step = int(t * (14 if self.pet == "bee" else rate)) % 2 if moving else 0
-            if self.pet in walk.SIDE and a == "work" and t - self.moved_at < .15 and not white and not jump < self.trick_sec():
-                pose, step = "walk", int(self.hop() * 4 if self.pet == "rabbit" else self.walked / walk.STRIDE) % 4
+            if self.pet in walk.SIDE and a == "work" and t - self.moved_at < .1 and not front and not white and not jump < self.trick_sec():
+                pose, step = "walk", int(self.hop() * 4 if self.pet == "rabbit" else self.walked % walk.FRAMES)
             elif front:
                 pose = "look"
             args = self.pet, step, eye, stage, white, "rest" if asleep else pose, self.color
@@ -599,6 +614,8 @@ class Pet(QWidget):
             top, tilt = rest, max(-12, min(28, self.fall / 40))                  # 빠를수록 머리가 아래로
         elif now < self.look_end and not jumping and self.action == "work":      # 쳐다보며 고개를 갸웃한다
             tilt = 7 * effects._smooth((now - self.look_at - .7) / .3) * effects._smooth((self.look_end - .3 - now) / .3)
+        elif self.pet == "penguin" and now - self.moved_at < .1 and not jumping:  # 뒤뚱뒤뚱
+            tilt = 5 * math.sin(2 * math.pi * self.walked / walk.FRAMES) * self.gait
         p.translate(mid + shift, top + h - fh * squash / 2)
         p.rotate(tilt * self.dir)
         p.drawImage(QRectF(-fw / 2, -fh * squash / 2, fw, fh * squash), frame)

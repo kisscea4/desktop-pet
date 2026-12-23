@@ -19,7 +19,7 @@ class PetTest(unittest.TestCase):
         for name in list(pets.PETS)[1:]:
             for stage in range(4):
                 for pose in ("look",) + (("walk",) if name in walk.SIDE else ()):
-                    for t in range(4):
+                    for t in range(10 if pose == "walk" and name != "rabbit" else 4):
                         self.assertGreaterEqual(pets.draw(name, t=t, stage=stage, pose=pose).getbbox()[3], 32)
                 self.assertIsNotNone(sprite.draw(stage=stage, front=True).getbbox())
 
