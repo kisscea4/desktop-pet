@@ -48,7 +48,7 @@ EYE = {"work": "open", "ask": "open", "done": "happy", "error": "tired", "full":
 GROW_MIN = (30, 180, 600)            # 함께 지낸 시간(분)이 이만큼 되면 다음 단계로 진화
 AWAKE_FOR, NAP_FOR = (240, 480), (60, 150)     # 스스로 깨어 있는 시간과 낮잠 시간(초)
 PAT_SEC = 2.2
-TEAMS_TEXT, TEAMS_SEC = "Teams에서 알림이 왔어요!", 20      # 누를 시간을 주려고 다른 알림보다 오래 띄운다
+TEAMS_TEXT, TEAMS_SEC = "Teams에서 알림이 왔어요!", 10      # 누를 시간을 주려고 다른 알림보다 오래 띄운다
 ALERT_SEC = 8                        # 정각 같은 알림이 떠 있는 시간. 타이머와 메모는 누를 때까지 남는다
 HELLO = ("기분 좋아요!", "오늘도 힘내요!", "같이 놀아요!", "잠깐 쉬어 가요")
 
