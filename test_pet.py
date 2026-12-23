@@ -32,6 +32,9 @@ class PetTest(unittest.TestCase):
                         im = pets.draw(name, t=t, stage=stage, pose="run", color=color)
                         self.assertEqual(im.size, (run.GW, run.GH))
                         self.assertEqual(im.getbbox()[3], run.GH)
+        for name in ("penguin", "bee"):
+            for t in range(run.FRAMES):
+                self.assertGreaterEqual(pets.draw(name, t=t, pose="run").getbbox()[3], 32)
         self.assertAlmostEqual(run.zoom(0), 1)
         self.assertAlmostEqual(run.zoom(run.COME_SEC), 1)
 

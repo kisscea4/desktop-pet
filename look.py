@@ -1,23 +1,34 @@
 """평소 그림이 옆모습인 동물이 멈춰서 이쪽을 쳐다볼 때의 정면 모습. 나머지 동물은 평소 그림이 이미 정면이다."""
+import math
+
 from canvas import C, GOLD, K, PINK, RED, WHT, crown
 
 
-def penguin(st, t, eye):
-    c = C()
+def penguin(st, t, eye, run=False):
+    """run이면 날개를 파닥이며 두 발을 번갈아 내딛는다(t는 0~7)."""
+    c, sn = C(), math.sin(math.pi * t / 4) if run else 0
     B, L = ((136, 150, 172), (170, 184, 204)) if st == 0 else ((44, 62, 110), (78, 104, 164))
     foot = (250, 160, 60)
     if st == 3:
         c.p([(12, 17), (28, 17), (34, 32), (6, 32)], (120, 72, 180))
         c.l([(7, 31), (33, 31)], GOLD)
-    c.e((11, 30, 19, 33), foot)
-    c.e((21, 30, 29, 33), foot)
-    c.p([(10, 17), (5, 25), (7, 27), (13, 23)], B)
-    c.p([(30, 17), (35, 25), (33, 27), (27, 23)], B)
+    up = [round(5 * max(0, s * sn)) for s in (-1, 1)]      # 든 발의 높이
+    for x, n in zip((11, 21), up):
+        if n < 2:
+            c.e((x, 30, x + 8, 33), foot)
+    flap = round(3 * abs(sn)) + 2 if run else 0
+    c.p([(10, 17), (5 - flap // 2, 25 - flap * 2), (7 - flap // 2, 27 - flap * 2), (13, 23)], B)
+    c.p([(30, 17), (35 + flap // 2, 25 - flap * 2), (33 + flap // 2, 27 - flap * 2), (27, 23)], B)
     b = c.e((8, 5, 32, 32), B)
     c.e((12, 5, 28, 11), L, False, b)
     c.e((12, 15, 28, 34), WHT, False, b)
     c.e((10, 9, 20, 20), WHT, False, b)
     c.e((20, 9, 30, 20), WHT, False, b)
+    for x, n in zip((11, 21), up):             # 이쪽으로 내민 발은 배 앞에 크게 보인다
+        if n >= 2:
+            c.e((x - 1, 28 - n, x + 9, 33 - n), foot)
+            for d in (1, 4, 7):
+                c.r((x + d, 28 - n, x + d, 29 - n), (214, 128, 44))
     if st == 0:
         for q in ([(18, 4), (17, 2)], [(20, 4), (20, 1)], [(22, 4), (23, 2)]):
             c.l(q, K)

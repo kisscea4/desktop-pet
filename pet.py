@@ -209,8 +209,8 @@ class Pet(QWidget):
             self.perform(now)
 
     def perform(self, now):
-        """재주를 부리거나, 네발 동물이면 가끔 멀리서 뛰어온다."""
-        if self.pet in run.RUNNERS and random.random() < .4:
+        """재주를 부리거나, 가끔 멀리서 뛰어온다."""
+        if random.random() < .4:
             self.come_at = now
         else:
             self.jump_at = now
@@ -304,7 +304,7 @@ class Pet(QWidget):
     # ── 놀기 ──
     def coming(self, now):
         """멀리서 뛰어오는 중인가."""
-        return self.pet in run.RUNNERS and 0 <= now - self.come_at < run.COME_SEC and now - self.evolve_at > EVOLVE_SEC
+        return 0 <= now - self.come_at < run.COME_SEC and now - self.evolve_at > EVOLVE_SEC
 
     def come(self):
         """멀어졌다가 이쪽으로 뛰어온다."""
@@ -633,7 +633,7 @@ class Pet(QWidget):
             eye = "happy"
         front = (t < self.look_end and self.gait == 0 or t - self.turn_at < TURN_SEC) and a == "work" and not white and not t - self.jump_at < self.trick_sec()
         if self.pet == "whale":
-            args = int(t * rate) % 4, eye, round(spout, 1), a == "full", stage, self.theme, white, front
+            args = int(t * rate) % 4, eye, round(spout, 1), a == "full", stage, self.theme, white, front or self.coming(t)
         else:                                  # 걷거나 재주를 부릴 때만 발을 움직인다. 벌은 깨어 있으면 늘 날갯짓한다
             jump, pose = t - self.jump_at, ""
             if jump < self.trick_sec():
@@ -647,7 +647,7 @@ class Pet(QWidget):
                 pose = "look"
             if self.coming(t) and not white:
                 since = t - self.come_at
-                pose, step = ("run", int((since - run.AWAY) * 18) % run.FRAMES) if run.AWAY <= since < run.ARRIVE else ("", 0)
+                pose, step = ("run", int((since - run.AWAY) * 18) % run.FRAMES) if run.AWAY <= since < run.ARRIVE else ("look", step if self.pet == "bee" else 0)
             args = self.pet, step, eye, stage, white, "rest" if asleep else pose, self.color
         key = args + (self.dir < 0,)
         if key not in self.cache:
@@ -697,10 +697,12 @@ class Pet(QWidget):
             if zoom > 1:                       # 큰 크기로 쓸 때도 창 밖으로 잘리지 않게
                 zoom = 1 + (zoom - 1) * min(1, max(0, (foot - 4) / (run.GH * c) - 1) / (run.NEAR - 1))
             hop = 14 * math.sin(math.pi * since / run.AWAY) if since < run.AWAY else 0
-            top = foot - h - (max(0, 1 - zoom) * 20 + hop) * c     # 멀수록 조금 위에 있다
+            ground = foot - max(0, 1 - zoom) * 20 * c              # 멀수록 조금 위에 있다
+            top = ground - h - hop * c - (self.bob() * zoom if self.pet in FLYING else 0)
+            tilt = run.tilt(self.pet, since)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(20, 24, 40, 46))
-            p.drawEllipse(QRectF(mid - 12 * c * zoom, top + h - 2.4 * c * zoom + hop * c, 24 * c * zoom, 4 * c * zoom))
+            p.drawEllipse(QRectF(mid - 12 * c * zoom, ground - 2.4 * c * zoom, 24 * c * zoom, 4 * c * zoom))
         half = min(int(WIN_W / 2 / c) - 1, max(38, round(w / c)))
         p.save()
         room, wide = (rest + h - 4) / c, WIN_W / 2 / c            # 발에서 창 위까지, 가운데에서 창 옆까지(칸)
@@ -850,8 +852,7 @@ class Pet(QWidget):
         a = m.addAction("놀아주기 (마우스 따라오기)", self.play)
         a.setCheckable(True)
         a.setChecked(self.play_until is not None)
-        if self.pet in run.RUNNERS:
-            m.addAction("이리 와! (멀리서 뛰어오기)", self.come)
+        m.addAction("이리 와! (멀리서 뛰어오기)", self.come)
         m.addAction("깨우기 (더블클릭)", self.wake)
         if time.monotonic() < self.awake_until:
             m.addAction("다시 재우기", lambda: setattr(self, "awake_until", -99))

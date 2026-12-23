@@ -1,4 +1,4 @@
-"""네발 동물이 멀리서 이쪽으로 뛰어오는 앞모습. 머리는 pets.py의 앉은 그림에서 가져와 모자와 왕관도 따라온다."""
+"""멀리서 이쪽으로 뛰어오기. 네발 동물의 앞모습은 여기서 그리고, 고래·펭귄·벌은 look.py의 정면 그림을 쓴다. 머리는 pets.py의 앉은 그림에서 가져와 모자와 왕관도 따라온다."""
 import math
 
 from PIL import Image, ImageChops, ImageDraw
@@ -81,6 +81,14 @@ def draw(pet, sitting, st, t, paint):
     x, y = 27 + round(lean * 1.5) - (box[0] + box[2]) // 2, top + 9 - box[3] + (abs(sn) > .9)
     c.im.alpha_composite(h, (max(0, x), max(0, y)), (max(0, -x), max(0, -y)))
     return c.im
+
+
+def tilt(pet, t):
+    """뛰어오는 동안 좌우로 기우뚱하는 각도"""
+    if pet in RUNNERS or not AWAY <= t < ARRIVE:
+        return 0
+    edge = min(1, (t - AWAY) / .3, (ARRIVE - t) / .3)
+    return edge * (10 * math.sin(2 * math.pi * (t - AWAY) * 18 / FRAMES) if pet == "penguin" else 7 * math.sin((t - AWAY) * 5))
 
 
 def zoom(t):

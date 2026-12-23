@@ -333,11 +333,11 @@ def tint(im, pet, color):
 
 
 def draw(pet, t=0, eye="open", stage=0, white=False, pose="", color=None):
-    """완성된 한 장면. pose: ""|climb|hold|dig|rest|crouch|hug|juggle|full|walk(옆모습)|look(정면)|run(이쪽으로 뛰어오기. 이것만 그림이 더 크다), white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
-    if pose == "run":
+    """완성된 한 장면. pose: ""|climb|hold|dig|rest|crouch|hug|juggle|full|walk(옆모습)|look(정면)|run(이쪽으로 뛰어오기. 네발 동물은 이것만 그림이 더 크다), white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
+    if pose == "run" and pet in run.RUNNERS:
         table = dict(zip(COLORS[pet][first_color(pet)][1:], COLORS[pet].get(color, COLORS[pet][first_color(pet)])[1:]))
         return run.draw(pet, tint(PETS[pet][1](stage, 0, eye, pose), pet, color), stage, t, lambda c: table.get(c, c))
-    im = walk.SIDE[pet](stage, t, eye) if pose == "walk" else look.LOOK[pet](stage, t, eye) if pose == "look" and pet in look.LOOK else PETS[pet][1](stage, t, eye, pose)
+    im = walk.SIDE[pet](stage, t, eye) if pose == "walk" else look.penguin(stage, t, eye, True) if pose == "run" and pet == "penguin" else look.LOOK[pet](stage, t, eye) if pose in ("look", "run") and pet in look.LOOK else PETS[pet][1](stage, t, eye, pose)
     im = tint(im, pet, color)
     out = Image.new("RGBA", (W, H))
     out.paste(im, (0, 1))
