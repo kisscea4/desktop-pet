@@ -175,6 +175,75 @@ def rabbit(st, t, eye, pose):
     return c.im
 
 
+def cat(st, t, eye, pose):
+    c = C()
+    B, L, S, s = (238, 156, 78), (250, 186, 116), (200, 112, 48), t % 2
+    low = 3 if pose == "crouch" else 0         # 사냥감을 노릴 때 몸을 낮춘다
+    if st == 3:
+        c.p([(12, 21), (28, 21), (35, 33), (5, 33)], (150, 60, 120))
+        c.l([(7, 32), (33, 32)], GOLD)
+    tail = [(11, 30), (6, 30), (3, 27), (3, 22), (5 + s, 19)] if pose != "crouch" else [(11, 30), (6, 29), (4, 25), (3 + s * 3, 20)]
+    c.l(tail, B, 3, True)
+    for x, y in ((2, 23), (2, 26)):
+        c.l([(x, y), (x + 3, y)], S)
+    b = c.e((10, 19 + low, 30, 33), B)
+    for y in (24, 27):
+        c.l([(10, y), (13, y)], S, clip=b)
+        c.l([(27, y), (30, y)], S, clip=b)
+    c.e((14, 20 + low, 26, 35), WHT, False, b)
+    # 귀는 살짝 옆으로 눕는다
+    c.p([(9, 14 + low), (5, 5 + low), (17, 9 + low)], B)
+    c.p([(31, 14 + low), (35, 5 + low), (23, 9 + low)], B)
+    c.p([(10, 12 + low), (7, 7 + low), (13, 9 + low)], PINK, False)
+    c.p([(30, 12 + low), (33, 7 + low), (27, 9 + low)], PINK, False)
+    b = c.e((7, 8 + low, 33, 26 + low), WHT)
+    c.p([(5, 6 + low), (18, 6 + low), (18, 11 + low), (14, 18 + low), (5, 20 + low)], B, False, b)      # 이마 가운데와 볼은 흰색
+    c.p([(35, 6 + low), (22, 6 + low), (22, 11 + low), (26, 18 + low), (35, 20 + low)], B, False, b)
+    for x in (12, 27):
+        c.l([(x, 9 + low), (x + 1, 11 + low)], S, clip=b)
+    c.l([(9, 14 + low), (11, 14 + low)], L, clip=b)
+    c.l([(29, 14 + low), (31, 14 + low)], L, clip=b)
+    for x in (12, 25):
+        if eye in ("open", "tired"):
+            c.r((x, 13 + low, x + 3, 17 + low), (250, 196, 66), True)
+            for a, h in ((x, 13), (x + 3, 13), (x, 17), (x + 3, 17)):
+                c.r((a, h + low, a, h + low), K)
+            c.r((x + 1, 14 + low, x + 2, 16 + low), K)
+            c.r((x + 1, 14 + low, x + 1, 14 + low), WHT)
+            if eye == "tired":
+                c.r((x - 1, 13 + low, x + 4, 15 + low), K)
+        else:
+            c.eye(x + 1, 14 + low, eye)
+    c.r((19, 18 + low, 21, 18 + low), PINK)
+    c.r((20, 19 + low, 20, 19 + low), PINK)
+    c.l([(18, 21 + low), (19, 21 + low), (20, 20 + low), (21, 21 + low), (22, 21 + low)], K)
+    for x in (5, 32):                          # 수염
+        c.l([(x, 19 + low), (x + 3, 20 + low)] if x == 5 else [(x, 20 + low), (x + 3, 19 + low)], (150, 146, 160))
+        c.l([(x, 22 + low), (x + 3, 22 + low)], (150, 146, 160))
+    if st == 1:
+        c.l([(13, 26 + low), (27, 26 + low)], RED, 2, True)
+        c.e((18, 26 + low, 22, 30 + low), GOLD)
+        c.r((20, 28 + low, 20, 29 + low), K)
+    if st == 2:
+        c.p([(12, 9 + low), (15, 2 + low), (25, 2 + low), (28, 9 + low)], (96, 60, 44))
+        c.r((14, 7 + low, 26, 8 + low), GOLD)
+        c.r((7, 10 + low, 33, 11 + low), (96, 60, 44), True)
+        c.p([(25, 7 + low), (30, 1 + low), (33, 2 + low), (28, 7 + low)], WHT)
+    if st == 3:
+        crown(c, 15, 9 + low)
+    paw, high = ((150, 84, 50), 28) if st == 2 else (WHT, 30)              # 장화 또는 흰 양말
+    for x, up in ((13, s), (21, 1 - s)):
+        if pose == "hug":
+            c.e((x - 2 if x == 13 else x + 1, 25, x + 3 if x == 13 else x + 6, 29), paw)
+        else:
+            c.e((x, high - up, x + 6, 33 - up), paw)
+            if st == 2:
+                c.l([(x + 1, high + 1 - up), (x + 5, high + 1 - up)], GOLD)
+            elif pose == "":
+                c.r((x + 3, 32 - up, x + 3, 33 - up), (214, 206, 214))
+    return c.im
+
+
 # 이름, 그리기, 단계 이름, 재주 이름, 다 했을 때 뿌리는 것
 PETS = {
     "whale": ("고래", None, ("아기 고래", "뿔 고래", "대왕 고래", "전설 고래"), "파도 타고 점프", "물 뿜기"),
@@ -183,6 +252,7 @@ PETS = {
     "penguin": ("펭귄", penguin, ("솜털 펭귄", "목도리 펭귄", "황금 깃 펭귄", "황제 펭귄"), "배로 미끄러지기", "물고기 뿌리기"),
     "monkey": ("원숭이", monkey, ("아기 원숭이", "바나나 원숭이", "무술 원숭이", "원숭이 왕"), "나무 타기", "바나나 뿌리기"),
     "rabbit": ("토끼", rabbit, ("아기 토끼", "당근 토끼", "마술사 토끼", "달토끼 왕"), "당근 뽑기", "당근 뿌리기"),
+    "cat": ("고양이", cat, ("아기 고양이", "방울 고양이", "장화 신은 고양이", "고양이 왕"), "실뭉치 잡기", "실뭉치 뿌리기"),
 }
 
 # 색 이름: (표시할 이름, 몸, 밝은 곳, 어두운 곳). 첫 번째가 그림에 쓰인 원래 색이다. 고래 색은 sprite.THEMES에 있다
@@ -212,6 +282,11 @@ COLORS = {
                "brown": ("갈색", (204, 160, 120), (228, 192, 156), (164, 120, 84)),
                "pink": ("분홍", (252, 200, 216), (255, 224, 234), (230, 156, 182)),
                "sky": ("하늘", (184, 216, 246), (214, 234, 252), (138, 178, 222))},
+    "cat": {"cheese": ("치즈", (238, 156, 78), (250, 186, 116), (200, 112, 48)),
+            "gray": ("회색", (150, 156, 174), (184, 190, 206), (104, 110, 130)),
+            "black": ("검정", (66, 64, 80), (100, 98, 118), (40, 38, 56)),
+            "cream": ("크림", (244, 214, 170), (254, 234, 202), (212, 170, 120)),
+            "pink": ("분홍", (246, 164, 188), (255, 200, 214), (212, 108, 142))},
 }
 FLUFF = (136, 150, 172), (170, 184, 204)       # 아기 펭귄의 솜털
 
@@ -240,7 +315,7 @@ def tint(im, pet, color):
 
 
 def draw(pet, t=0, eye="open", stage=0, white=False, pose="", color=None):
-    """완성된 한 장면. pose: ""|climb|hold|dig|rest, white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
+    """완성된 한 장면. pose: ""|climb|hold|dig|rest|crouch|hug, white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
     im = tint(PETS[pet][1](stage, t, eye, pose), pet, color)
     out = Image.new("RGBA", (W, H))
     out.paste(im, (0, 1))
