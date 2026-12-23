@@ -2,6 +2,8 @@ import unittest
 
 import pets
 import props
+import sprite
+import walk
 
 
 class PetTest(unittest.TestCase):
@@ -12,6 +14,14 @@ class PetTest(unittest.TestCase):
                     im = pets.draw(name, eye=eye, stage=stage)
                     self.assertEqual(im.size, (pets.W, pets.H))
                     self.assertIsNotNone(im.getbbox())
+
+    def test_walking_and_looking(self):
+        for name in list(pets.PETS)[1:]:
+            for stage in range(4):
+                for pose in ("look",) + (("walk",) if name in walk.SIDE else ()):
+                    for t in range(4):
+                        self.assertGreaterEqual(pets.draw(name, t=t, stage=stage, pose=pose).getbbox()[3], 32)
+                self.assertIsNotNone(sprite.draw(stage=stage, front=True).getbbox())
 
     def test_tricks_start_and_end_on_the_ground(self):
         for name in list(pets.PETS)[1:]:

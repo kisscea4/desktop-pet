@@ -2,6 +2,9 @@
 import math
 from PIL import Image, ImageDraw
 
+import canvas
+import look
+
 W, H = 40, 36
 K = (31, 38, 77, 255)
 BODY, LIGHT, SHADE = (91, 155, 230, 255), (150, 203, 250, 255), (62, 115, 192, 255)
@@ -133,10 +136,11 @@ def hole(stage):
     return 23.5, 14
 
 
-def draw(t=0, eye="open", spout=1.0, flip=False, stage=0, theme="blue", white=False):
-    """완성된 한 장면. stage: 0~3, theme: THEMES의 키, white: 진화할 때의 하얀 실루엣"""
-    im = _whale(stage, t, eye, spout, flip)
+def draw(t=0, eye="open", spout=1.0, flip=False, stage=0, theme="blue", white=False, front=False):
+    """완성된 한 장면. stage: 0~3, theme: THEMES의 키, white: 진화할 때의 하얀 실루엣, front: 이쪽을 쳐다보는 정면"""
+    im = look.whale(stage, t, eye, (BODY, LIGHT, SHADE, BELLY, BELLY2, HORN)) if front else _whale(stage, t, eye, spout, flip)
     table = dict(zip(BASE, (c[:3] + (255,) for c in THEMES[theme][1])))
+    table[canvas.K + (255,)] = table[K]
     data = im.load()
     for y in range(im.height):
         for x in range(im.width):

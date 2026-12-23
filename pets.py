@@ -1,55 +1,9 @@
 """고래 말고 다른 동물들의 도트 그림. 모두 고래와 같은 크기(40x36칸)이고 오른쪽을 본다. stage: 0~3"""
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image
 
-W, H = 40, 36
-K = (34, 32, 52)
-WHT, PINK, GOLD, GOLD2, RED = (255, 255, 255), (255, 140, 150), (255, 203, 70), (224, 150, 40), (222, 70, 76)
-BR, BR2, FACE = (150, 92, 56), (186, 124, 80), (252, 214, 168)
-
-
-class C:
-    """겹쳐 그릴 때마다 한 칸짜리 외곽선이 생기는 도트 캔버스. clip은 앞서 그린 모양 안에만 칠할 때 쓴다."""
-
-    def __init__(self, w=W, h=H):
-        self.im = Image.new("RGBA", (w, h))
-
-    def part(self, fn, col, line=True, clip=None):
-        m = Image.new("L", self.im.size)
-        fn(ImageDraw.Draw(m))
-        if clip:
-            m = ImageChops.multiply(m, clip)
-        if line:
-            for at in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                self.im.paste(K + (255,), at, m)
-        self.im.paste(col + (255,), (0, 0), m)
-        return m
-
-    def e(self, box, col, line=True, clip=None):
-        return self.part(lambda d: d.ellipse(box, fill=255), col, line, clip)
-
-    def r(self, box, col, line=False, clip=None):
-        return self.part(lambda d: d.rectangle(box, fill=255), col, line, clip)
-
-    def p(self, pts, col, line=True, clip=None):
-        return self.part(lambda d: d.polygon(pts, fill=255, outline=255), col, line, clip)
-
-    def l(self, pts, col, w=1, line=False, clip=None):
-        return self.part(lambda d: d.line(pts, fill=255, width=w), col, line, clip)
-
-    def eye(self, x, y, mode="open"):
-        if mode == "closed":
-            self.l([(x - 1, y + 2), (x + 2, y + 2)], K)
-        elif mode == "happy":
-            self.l([(x - 1, y + 2), (x, y + 1), (x + 1, y + 1), (x + 2, y + 2)], K)
-        else:
-            self.r((x, y, x + 2, y + 3), K)
-            self.r((x + 1, y, x + 1, y + 1), WHT)
-            if mode == "tired":
-                self.r((x - 1, y, x + 3, y + 1), K)
-
-
-def crown(c,x,y,w=10):
-    c.p([(x,y),(x,y-4),(x+w//4,y-2),(x+w//2,y-6),(x+w-w//4,y-2),(x+w,y-4),(x+w,y)],GOLD); c.r((x,y,x+w,y),GOLD2); c.r((x+w//2,y-1,x+w//2,y-1),RED)
+import look
+import walk
+from canvas import BR, BR2, C, FACE, GOLD, GOLD2, H, K, PINK, RED, W, WHT, big_eye, crown
 
 
 def bee(st, t, eye, pose):
@@ -204,19 +158,14 @@ def cat(st, t, eye, pose):
     c.l([(9, 14 + low), (11, 14 + low)], L, clip=b)
     c.l([(29, 14 + low), (31, 14 + low)], L, clip=b)
     for x in (12, 25):
-        if eye in ("open", "tired"):
-            c.r((x, 13 + low, x + 3, 17 + low), (250, 196, 66), True)
-            for a, h in ((x, 13), (x + 3, 13), (x, 17), (x + 3, 17)):
-                c.r((a, h + low, a, h + low), K)
-            c.r((x + 1, 14 + low, x + 2, 16 + low), K)
-            c.r((x + 1, 14 + low, x + 1, 14 + low), WHT)
-            if eye == "tired":
-                c.r((x - 1, 13 + low, x + 4, 15 + low), K)
+        c.e((x - 2, 12 + low, x + 5, 19 + low), L, False, b)       # 눈가는 조금 밝게
+        if eye == "open":
+            big_eye(c, x, 13 + low)
         else:
-            c.eye(x + 1, 14 + low, eye)
+            c.eye(x + (x > 20), 14 + low, eye)
     c.r((19, 18 + low, 21, 18 + low), PINK)
     c.r((20, 19 + low, 20, 19 + low), PINK)
-    c.l([(18, 21 + low), (19, 21 + low), (20, 20 + low), (21, 21 + low), (22, 21 + low)], K)
+    c.l([(17, 20 + low), (18, 21 + low), (19, 21 + low), (20, 20 + low), (21, 21 + low), (22, 21 + low), (23, 20 + low)], K)
     for x in (5, 32):                          # 수염
         c.l([(x, 19 + low), (x + 3, 20 + low)] if x == 5 else [(x, 20 + low), (x + 3, 19 + low)], (150, 146, 160))
         c.l([(x, 22 + low), (x + 3, 22 + low)], (150, 146, 160))
@@ -383,8 +332,9 @@ def tint(im, pet, color):
 
 
 def draw(pet, t=0, eye="open", stage=0, white=False, pose="", color=None):
-    """완성된 한 장면. pose: ""|climb|hold|dig|rest|crouch|hug|juggle|full, white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
-    im = tint(PETS[pet][1](stage, t, eye, pose), pet, color)
+    """완성된 한 장면. pose: ""|climb|hold|dig|rest|crouch|hug|juggle|full|walk(옆모습)|look(정면), white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
+    im = walk.SIDE[pet](stage, t, eye) if pose == "walk" else look.LOOK[pet](stage, t, eye) if pose == "look" and pet in look.LOOK else PETS[pet][1](stage, t, eye, pose)
+    im = tint(im, pet, color)
     out = Image.new("RGBA", (W, H))
     out.paste(im, (0, 1))
     if white:
