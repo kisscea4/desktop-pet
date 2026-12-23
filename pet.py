@@ -29,7 +29,7 @@ import props
 import sprite
 import walk
 from dialogs import DayDialog, NoteDialog
-from flash import FlashWatch, Teams
+from flash import TEAMS, FlashWatch, Teams, open_teams
 from reminders import REST_MIN, TIMERS, Reminders
 
 SETTINGS = HERE / "settings.json"
@@ -48,6 +48,7 @@ EYE = {"work": "open", "ask": "open", "done": "happy", "error": "tired", "full":
 GROW_MIN = (30, 180, 600)            # 함께 지낸 시간(분)이 이만큼 되면 다음 단계로 진화
 AWAKE_FOR, NAP_FOR = (240, 480), (60, 150)     # 스스로 깨어 있는 시간과 낮잠 시간(초)
 PAT_SEC = 2.2
+TEAMS_TEXT, TEAMS_SEC = "Teams에서 알림이 왔어요!", 20      # 누를 시간을 주려고 다른 알림보다 오래 띄운다
 ALERT_SEC = 8                        # 정각 같은 알림이 떠 있는 시간. 타이머와 메모는 누를 때까지 남는다
 HELLO = ("기분 좋아요!", "오늘도 힘내요!", "같이 놀아요!", "잠깐 쉬어 가요")
 
@@ -149,7 +150,7 @@ class Pet(QWidget):
         self.hello = HELLO[0]
         self.reminders = Reminders(self.settings.get("alerts"))
         self.alerts, self.alert_at, self.dialog = [], None, None      # 알릴 것들, 맨 앞 것이 뜬 시각, 열려 있는 입력 창
-        self.teams = Teams()
+        self.teams, self.teams_window = Teams(), None      # 마지막으로 깜박인 Teams 창
         self.flash = FlashWatch(self.flashed) if demo is None else None
         self.cache = {}
         # 더블클릭(재주)과 구분하려고 한 번 클릭은 잠깐 기다렸다가 반응한다
@@ -425,11 +426,13 @@ class Pet(QWidget):
             self.alerts += found
             self.save()
 
-    def flashed(self, name):
-        """작업 표시줄에서 name이 깜박였다."""
+    def flashed(self, name, hwnd=None):
+        """작업 표시줄에서 name의 창 hwnd가 깜박였다."""
+        if name in TEAMS:
+            self.teams_window = hwnd
         if self.reminders.data["teams"] and self.isVisible() and not self.reminders.is_quiet(datetime.now()) \
                 and self.teams.flashed(name, time.monotonic()):
-            self.alerts.append(("Teams에서 알림이 왔어요!", False))
+            self.alerts.append((TEAMS_TEXT, False))
 
     def update_alert(self, now):
         """맨 앞 알림을 말풍선에 띄우고, 시간이 다 되면 재주를 부리며 넘어간다."""
@@ -437,7 +440,7 @@ class Pet(QWidget):
             if self.alerts and not self.press and self.fall is None and not self.busy() and now - self.jump_at > self.trick_sec() \
                     and now - self.evolve_at > EVOLVE_SEC + 3 and now - self.fountain_at > effects.FOUNTAIN_SEC:
                 self.alert_at = now
-        elif not self.alerts[0][1] and now - self.alert_at > ALERT_SEC:
+        elif not self.alerts[0][1] and now - self.alert_at > (TEAMS_SEC if self.alerts[0][0] == TEAMS_TEXT else ALERT_SEC):
             self.dismiss()
 
     def dismiss(self):
@@ -572,7 +575,7 @@ class Pet(QWidget):
             return []                          # 뿌리는 것과 겹치지 않게 다 뿌리고 나서 말한다
         if self.alert_at is not None:
             text, stay = self.alerts[0]
-            return wrap(text) + (["누르면 닫혀요"] if stay else [])
+            return wrap(text) + (["누르면 닫혀요"] if stay else ["누르면 Teams가 열려요"] if text == TEAMS_TEXT else [])
         return [x for x in self.bubble_text() if x]
 
     def paintEvent(self, _):
@@ -687,6 +690,8 @@ class Pet(QWidget):
             self.dragging, self.target = False, None
             self.drop()
         elif self.alert_at is not None:
+            if self.alerts[0][0] == TEAMS_TEXT:
+                open_teams(self.teams_window)
             self.dismiss()
         elif self.click_bubble(start):
             pass

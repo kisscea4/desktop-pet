@@ -14,6 +14,9 @@ user32.DefWindowProcW.argtypes, user32.DefWindowProcW.restype = [w.HWND, w.UINT,
 user32.CreateWindowExW.argtypes = [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD] + [ctypes.c_int] * 4 + [w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID]
 user32.CreateWindowExW.restype = w.HWND
 user32.RegisterShellHookWindow.argtypes = user32.DestroyWindow.argtypes = [w.HWND]
+for _f in (user32.IsWindow, user32.IsWindowVisible, user32.IsIconic, user32.SetForegroundWindow):
+    _f.argtypes = [w.HWND]
+user32.ShowWindow.argtypes = [w.HWND, ctypes.c_int]
 user32.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
 kernel32.OpenProcess.argtypes, kernel32.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
 kernel32.CloseHandle.argtypes = [w.HANDLE]
@@ -39,8 +42,21 @@ def program(hwnd):
     return os.path.basename(buf.value).lower()
 
 
+def open_teams(hwnd):
+    """깜박였던 Teams 창을 앞으로 가져온다. 그 창이 이미 닫혔으면 Teams를 연다."""
+    if hwnd and user32.IsWindow(hwnd) and user32.IsWindowVisible(hwnd) and program(hwnd) in TEAMS:
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)         # 최소화를 푼다
+        user32.SetForegroundWindow(hwnd)
+        return
+    try:
+        os.startfile("msteams:")
+    except OSError:                            # Teams가 없는 PC
+        pass
+
+
 class FlashWatch:
-    """보이지 않는 창으로 깜박임 소식을 받아 found(프로그램 이름)를 부른다. 메시지는 Qt가 돌리는 루프에서 온다."""
+    """보이지 않는 창으로 깜박임 소식을 받아 found(프로그램 이름, 창)를 부른다. 메시지는 Qt가 돌리는 루프에서 온다."""
 
     def __init__(self, found):
         self.found, self.message = found, user32.RegisterWindowMessageW("SHELLHOOK")
@@ -52,7 +68,7 @@ class FlashWatch:
 
     def receive(self, hwnd, msg, wp, lp):
         if msg == self.message and wp == HSHELL_FLASH:
-            self.found(program(lp))
+            self.found(program(lp), lp)
         return user32.DefWindowProcW(hwnd, msg, wp, lp)
 
     def stop(self):
