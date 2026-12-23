@@ -8,7 +8,17 @@ Windows 작업 표시줄 위를 돌아다니는 도트 동물입니다. 고래, 
 
 ## 설치
 
-Windows 11과 Python 3.11 이상이 필요합니다.
+### exe로 설치 (Python 필요 없음, 추천)
+
+1. [Releases](https://github.com/kisscea4/desktop-pet/releases/latest)에서 **desktop-pet-windows.zip**을 받습니다.
+2. ZIP을 오른쪽 클릭해 **압축 풀기**를 하고, 지우지 않을 곳(예: 문서)에 폴더를 둡니다.
+3. **desktop-pet.exe**를 더블클릭합니다. 처음 한 번 자동 시작을 켤지 물어봅니다.
+
+코드 서명이 없어서 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보** → **실행**을 누르면 됩니다.
+
+### Python으로 설치 (exe가 막히는 PC)
+
+Python 3.11 이상이 필요합니다.
 
 1. Python이 없으면 [python.org](https://www.python.org/downloads/)에서 설치합니다. 첫 화면에서 **Add python.exe to PATH**를 꼭 체크하세요.
 2. 이 페이지에서 초록색 **Code** 버튼 → **Download ZIP**을 눌러 받습니다. ZIP 파일을 직접 받았다면 그 파일을 쓰면 됩니다.
@@ -26,7 +36,7 @@ Windows 11과 Python 3.11 이상이 필요합니다.
 | 클릭 | 쓰다듬기 |
 | 더블클릭 | 깨우고 재주 부리기 |
 | 끌어서 놓기 | 그 모니터의 작업 표시줄 위로 떨어짐 |
-| 오른쪽 클릭 | 동물, 색, 크기, 모습, 다니는 곳, 알림, 조용히 하기, 1시간 숨기기, 종료 |
+| 오른쪽 클릭 | 동물, 색, 크기, 모습, 다니는 곳, 알림, 조용히 하기, 자동 시작, 1시간 숨기기, 종료 |
 
 | 동물 | 재주 |
 |---|---|
@@ -64,7 +74,7 @@ Windows 11과 Python 3.11 이상이 필요합니다.
 
 ## 제거
 
-**uninstall.bat**을 더블클릭하고, 동물을 오른쪽 클릭해 **종료**한 뒤 폴더를 지우면 됩니다.
+오른쪽 클릭 메뉴에서 **로그인할 때 자동 시작**을 끄고 **종료**한 뒤 폴더를 지우면 됩니다. Python으로 설치했다면 **uninstall.bat**으로도 끌 수 있습니다.
 
 ## 개인정보
 
@@ -78,4 +88,4 @@ python -m unittest test_pet test_reminders
 
 ## 라이선스
 
-[MIT](LICENSE)
+[MIT](LICENSE). exe에 함께 들어 있는 프로그램은 [THIRD-PARTY.md](THIRD-PARTY.md)를 보세요.

@@ -14,13 +14,15 @@ from ctypes import wintypes
 from datetime import datetime, timedelta
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+FROZEN = getattr(sys, "frozen", False)          # exe로 만든 앱인가
+HERE = Path(sys.executable if FROZEN else __file__).resolve().parent
 sys.path.insert(0, str(HERE / "lib"))         # 옆에 lib 폴더가 있으면 그 안의 PySide6·Pillow를 쓴다
 
 from PySide6.QtCore import QLockFile, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QActionGroup, QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
 
+import autostart
 import effects
 import pets
 import props
@@ -714,6 +716,9 @@ class Pet(QWidget):
         m.addAction(f"지금 {burst}", lambda: setattr(self, "fountain_at", time.monotonic()))
         m.addAction(f"지금 {trick} (더블클릭)", lambda: self.jump())
         m.addSeparator()
+        a = m.addAction("로그인할 때 자동 시작", self.toggle_autostart)
+        a.setCheckable(True)
+        a.setChecked(bool(autostart.read()))
         m.addAction("1시간 숨기기", self.snooze)
         m.addAction("종료", QApplication.quit)
         return m
@@ -730,6 +735,32 @@ class Pet(QWidget):
         self.x, self.y0, self.target = self.x + (w - self.size_px()[0]) / 2, foot - self.size_px()[1], None
         self.save()
 
+    def toggle_autostart(self):
+        try:
+            autostart.turn(not autostart.read())
+        except OSError:                        # 회사 정책으로 막힌 PC
+            QMessageBox.warning(None, "바탕화면 동물", "이 PC에서는 자동 시작을 바꿀 수 없어요.")
+
+    def welcome(self):
+        """exe를 처음 실행했을 때 한 번만 자동 시작을 물어본다. 켜 둔 뒤 폴더를 옮겼으면 새 위치로 고친다."""
+        try:
+            if autostart.read() and autostart.read() != autostart.command():
+                autostart.turn(True)
+        except OSError:
+            pass
+        if self.settings.get("welcomed") or autostart.read():
+            return
+        box = QMessageBox(QMessageBox.Icon.Question, "바탕화면 동물", "로그인할 때마다 동물을 자동으로 띄울까요?\n\n"
+                          "오른쪽 클릭 메뉴에서 언제든 바꿀 수 있어요.\n켜 두려면 이 폴더를 지우지 마세요.")
+        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+        yes = box.addButton("자동으로 띄우기", QMessageBox.ButtonRole.YesRole)
+        box.addButton("아니요", QMessageBox.ButtonRole.NoRole)
+        box.exec()
+        self.settings["welcomed"] = True
+        self.save()
+        if box.clickedButton() is yes:
+            self.toggle_autostart()
+
     def snooze(self):
         self.hidden_until = time.monotonic() + 3600
         self.check_visible()
@@ -737,7 +768,8 @@ class Pet(QWidget):
     def save(self):
         if self.demo is None:
             self.settings_file.write_text(json.dumps({"pet": self.pet, "scale": self.scale, "roam": self.roam, "waves": self.waves,
-                                                      "theme": self.theme, "colors": self.colors, "stage": self.fixed_stage, "minutes": round(self.minutes, 1), "alerts": self.reminders.data},
+                                                      "theme": self.theme, "colors": self.colors, "stage": self.fixed_stage, "minutes": round(self.minutes, 1), "alerts": self.reminders.data,
+                                                      "welcomed": bool(self.settings.get("welcomed"))},
                                                      ensure_ascii=False), "utf-8")
 
 
@@ -757,6 +789,8 @@ def main():
         pet.pet = args.pet or pet.pet
         pet.fixed_stage = pet.fixed_stage if args.stage is None else args.stage
     pet.show()
+    if FROZEN and not args.demo:
+        QTimer.singleShot(800, pet.welcome)
     app.exec()
     pet.save()
 

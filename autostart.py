@@ -11,26 +11,35 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 NAME = "DesktopPet"
 
 
-def read(name):
+def command():
+    """로그인할 때 실행할 명령. exe로 만든 앱이면 그 exe, 아니면 pythonw와 스크립트"""
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}"'
+    return f'"{Path(sys.executable).with_name("pythonw.exe")}" "{Path(__file__).resolve().with_name("pet.py")}"'
+
+
+def read(name=None):
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
-            return winreg.QueryValueEx(key, name)[0]
+            return winreg.QueryValueEx(key, name or NAME)[0]
     except OSError:
         return None
 
 
+def turn(on):
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+        if on:
+            winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, command())
+        elif read():
+            winreg.DeleteValue(key, NAME)
+
+
 def main(action):
     if action in ("on", "off"):
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
-            if action == "on":
-                pythonw = Path(sys.executable).with_name("pythonw.exe")
-                script = Path(__file__).resolve().with_name("pet.py")
-                winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, f'"{pythonw}" "{script}"')
-            elif read(NAME):
-                winreg.DeleteValue(key, NAME)
-    if action == "run" and read(NAME):
-        subprocess.Popen(read(NAME), cwd="C:\\")
-    print("autostart:", read(NAME) or "off")
+        turn(action == "on")
+    if action == "run" and read():
+        subprocess.Popen(read(), cwd="C:\\")
+    print("autostart:", read() or "off")
 
 
 if __name__ == "__main__":
