@@ -109,7 +109,14 @@ def _heart():
     return c.im
 
 
-MAKE = {"palm": _palm, "banana": _banana, "bunch3": lambda: _bunch(3), "bunch2": lambda: _bunch(2), "carrot": _carrot,
+def _drop():
+    c = C(7, 9)
+    c.p([(3, 1), (5, 5), (4, 7), (2, 7), (1, 5)], (120, 200, 250))
+    c.r((2, 4, 2, 5), WHT)
+    return c.im
+
+
+MAKE = {"drop": _drop, "palm": _palm, "banana": _banana, "bunch3": lambda: _bunch(3), "bunch2": lambda: _bunch(2), "carrot": _carrot,
         "carrot1": lambda: _carrot(1), "carrot2": lambda: _carrot(2), "small_carrot": _small_carrot, "leaf": _leaf, "seed": _seed,
         "fish": _fish, "honey": _honey, "blossom": _blossom, "bed": _bed, "heart": _heart}
 THROW = {"bee": ("honey", "blossom"), "hamster": ("seed",), "penguin": ("fish",), "monkey": ("banana",), "rabbit": ("small_carrot",)}
@@ -127,6 +134,53 @@ def stamp(p, name, x, y, c, flip=False):
     q = image(name, flip)
     w, h = q.width() * c, q.height() * c
     p.drawImage(QRectF(round(x - w / 2), round(y - h), w, h), q)
+
+
+# ── 말풍선 ──
+# 바탕, 테두리, 안쪽 아래 무늬, 글자, 모서리에 다는 것. 고래는 몸 색을 따라간다
+BUBBLES = {
+    "bee": ((255, 243, 196), (150, 98, 30), (255, 208, 84), (84, 54, 24), "honey"),
+    "hamster": ((255, 246, 230), (176, 112, 58), (246, 214, 170), (92, 58, 34), "seed"),
+    "penguin": ((240, 248, 255), (52, 72, 124), (196, 220, 244), (34, 48, 92), "fish"),
+    "monkey": ((238, 248, 222), (72, 128, 66), (194, 226, 158), (46, 78, 40), "banana"),
+    "rabbit": ((255, 238, 243), (214, 104, 138), (255, 206, 220), (120, 44, 72), "small_carrot"),
+}
+
+
+def bubble_style(pet, theme):
+    """theme: 고래 몸 색들(sprite.THEMES의 색 순서)"""
+    if pet != "whale":
+        return BUBBLES[pet]
+    dark, body, light, shade = (tuple(c[:3]) for c in theme[:4])
+    mix = lambda a, k: tuple(round(v + (255 - v) * k) for v in a)
+    return mix(light, .72), shade, mix(light, .25), tuple(round(v * .8) for v in dark), "drop"
+
+
+def bubble(p, x, y, w, h, tail, below, style):
+    """도트 모양 말풍선. (x, y, w, h): 글자가 들어갈 상자, tail: 꼬리의 가로 위치, below: 동물 아래에 띄웠는가"""
+    fill, edge, trim, _, icon = style
+    u = 2
+    x, y, w, h = round(x), round(y), round(w) // u * u, round(h) // u * u
+    p.setPen(Qt.PenStyle.NoPen)
+
+    def box(a, b, cw, ch, color):
+        p.fillRect(QRectF(a, b, cw, ch), QColor(*color))
+
+    # 모서리를 계단으로 깎은 상자를 테두리, 바탕 순서로 겹친다
+    for grow, color in ((u, edge), (0, fill)):
+        for cut, side in ((0, 3), (1, 1), (3, 0)):
+            box(x - grow + side * u, y - grow + cut * u, w + 2 * grow - 2 * side * u, h + 2 * grow - 2 * cut * u, color)
+    for i in range(0, w - 8 * u, u):                              # 아래쪽 물결무늬
+        k = 1 if (i // u) % 6 in (0, 1, 2) else 2
+        box(x + 4 * u + i, y + h - k * u, u, k * u, trim)
+    tail = round(max(x + 7 * u, min(x + w - 7 * u, tail))) // u * u
+    for i in range(4):                                            # 꼬리
+        half = (4 - i) * u
+        at = y - u - i * u if below else y + h + i * u
+        box(tail - half - u, at, 2 * half + 2 * u, u, edge)
+        box(tail - half, at, 2 * half, u, fill if below or i else trim)
+    box(tail - u, y - 5 * u if below else y + h + 4 * u, 2 * u, u, edge)
+    stamp(p, icon, x + w - 2, y + 9, u)
 
 
 # ── 재주 ──

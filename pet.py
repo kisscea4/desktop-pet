@@ -29,7 +29,7 @@ from dialogs import DayDialog, NoteDialog
 from reminders import REST_MIN, TIMERS, Reminders
 
 SETTINGS = HERE / "settings.json"
-WIN_W, WIN_H = 280, 420              # 동물을 가운데 두고 위아래로 말풍선 자리를 둔 투명 창
+WIN_W, WIN_H = 500, 420              # 동물을 가운데 두고 위아래로 말풍선 자리를 둔 투명 창
 EVOLVE_SEC = 3
 JUMP_EVERY = (40, 100)               # 돌아다니는 동안 자동 재주 사이의 간격(초)
 CLICK_WAIT_MS = 230
@@ -571,20 +571,20 @@ class Pet(QWidget):
         if lines:
             p.setFont(font)
             fm = QFontMetrics(font)
-            bw, bh = max(fm.horizontalAdvance(x) for x in lines) + 20, fm.height() * len(lines) + 12
+            bw, bh = max(fm.horizontalAdvance(x) for x in lines) + 28, fm.height() * len(lines) + 16
             area = self.screen()
-            low = max(2, area.left() - self.pos().x() + 2)
-            high = min(WIN_W, area.right() - self.pos().x()) - bw - 2
+            low = max(2, area.left() - self.pos().x() + 4)
+            high = min(WIN_W, area.right() - self.pos().x()) - bw - 12
             bx = max(low, min(high, left + w / 2 - bw / 2))
-            by = rest - 18 - bh
-            if self.pos().y() + by < area.top():       # 화면 맨 위면 아래에 띄운다
-                by = rest + h + 6
+            by = rest - 22 - bh
+            if self.pos().y() + by - 10 < area.top():       # 화면 맨 위면 아래에 띄운다
+                by = rest + h + 14
             self.bubble_rect = QRect(round(bx), round(by), round(bw), round(bh))
-            p.setPen(QColor(31, 38, 77))
-            p.setBrush(QColor(255, 255, 255))
-            p.drawRect(self.bubble_rect)
+            style = props.bubble_style(self.pet, colors)
+            props.bubble(p, bx, by, bw, bh, left + w / 2, by > rest, style)
+            p.setPen(QColor(*style[3]))
             for i, line in enumerate(lines):
-                p.drawText(self.bubble_rect.left() + 10, self.bubble_rect.top() + 6 + fm.ascent() + i * fm.height(), line)
+                p.drawText(self.bubble_rect.left() + 12, self.bubble_rect.top() + 7 + fm.ascent() + i * fm.height(), line)
         self.paint_more(p, left, top, w, h, bool(lines) or jumping or burst < effects.FOUNTAIN_SEC)
         p.end()
 
