@@ -26,6 +26,7 @@ import autostart
 import effects
 import pets
 import props
+import run
 import sprite
 import walk
 from dialogs import DayDialog, NoteDialog
@@ -50,6 +51,9 @@ AWAKE_FOR, NAP_FOR = (240, 480), (60, 150)     # 스스로 깨어 있는 시간�
 PAT_SEC = 2.2
 TEAMS_TEXT, TEAMS_SEC = "Teams에서 알림이 왔어요!", 10      # 누를 시간을 주려고 다른 알림보다 오래 띄운다
 ALERT_SEC = 8                        # 정각 같은 알림이 떠 있는 시간. 타이머와 메모는 누를 때까지 남는다
+PLAY_SEC, SAY_SEC = 180, 3           # 마우스를 따라다니는 시간, 한마디가 보이는 시간
+POUNCE_SEC, POUNCE_EVERY = .5, (1.2, 3)        # 마우스 옆에서 폴짝 뛰는 시간과 그 간격
+FLYING = ("whale", "bee")            # 마우스를 공중까지 따라간다. 나머지는 작업 표시줄 위에서 따라간다
 HELLO = ("기분 좋아요!", "오늘도 힘내요!", "같이 놀아요!", "잠깐 쉬어 가요")
 
 
@@ -139,6 +143,8 @@ class Pet(QWidget):
         self.look_at, self.look_end, self.next_look = -99, -99, time.monotonic() + random.uniform(*LOOK_EVERY)
         self.walked = 0                        # 옆모습으로 걸은 거리(칸). 발걸음 장면을 정한다
         self.gait, self.turn_at = 0, -99       # 걷는 힘 0~1(서서히 출발하고 멈춘다), 돌아선 시각
+        self.come_at = self.pounce_at = self.say_at = -99      # 멀리서 뛰어오기 시작한 시각, 폴짝 뛴 시각, 말을 꺼낸 시각
+        self.play_until, self.next_pounce, self.chasing, self.say = None, 0, False, ""
         self.napping, self.nap_at = False, time.monotonic() + random.uniform(*AWAKE_FOR)
         self.dir, self.last = -1, time.monotonic()
         self.hidden_until = 0
@@ -199,6 +205,13 @@ class Pet(QWidget):
         """가끔 스스로 재주를 부리거나 좋아하는 것을 뿌린다."""
         if random.random() < .25:
             self.fountain_at = now
+        else:
+            self.perform(now)
+
+    def perform(self, now):
+        """재주를 부리거나, 네발 동물이면 가끔 멀리서 뛰어온다."""
+        if self.pet in run.RUNNERS and random.random() < .4:
+            self.come_at = now
         else:
             self.jump_at = now
 
@@ -288,6 +301,65 @@ class Pet(QWidget):
         """토끼가 이번 뜀에서 어디쯤인가(0~1). 다른 동물은 늘 0"""
         return self.walked / walk.HOP % 1 if self.pet == "rabbit" else 0
 
+    # ── 놀기 ──
+    def coming(self, now):
+        """멀리서 뛰어오는 중인가."""
+        return self.pet in run.RUNNERS and 0 <= now - self.come_at < run.COME_SEC and now - self.evolve_at > EVOLVE_SEC
+
+    def come(self):
+        """멀어졌다가 이쪽으로 뛰어온다."""
+        now = time.monotonic()
+        self.wake()
+        self.click.stop()
+        self.close_popup()
+        if self.fall is None and not self.coming(now) and now - self.evolve_at > EVOLVE_SEC:
+            self.come_at, self.jump_at, self.fountain_at, self.look_end = now, -99, -99, -99
+
+    def play(self):
+        """마우스 따라다니기를 켜고 끈다. 켜 둔 채 잊어도 PLAY_SEC 뒤에 저절로 끝난다."""
+        now, on = time.monotonic(), self.play_until is None
+        self.play_until, self.chasing = now + PLAY_SEC if on else None, False
+        self.next_pounce, self.look_end, self.target = now + 1, -99, None
+        self.say, self.say_at = "마우스를 따라갈게요!" if on else "재밌었어요!", now
+        if on:
+            self.wake()
+            self.close_popup()
+
+    def cursor(self):
+        pos = QCursor.pos()
+        return pos.x(), pos.y()
+
+    def chase(self, dt, now):
+        """마우스를 가리지 않게 바로 옆까지 따라가고, 옆에 있으면 가끔 폴짝 뛴다."""
+        (w, h), (mx, my) = self.size_px(), self.cursor()
+        areas = [s.availableGeometry() for s in QApplication.screens()]
+        area = min(areas, key=lambda a: max(a.left() - mx, mx - a.right(), 0) + max(a.top() - my, my - a.bottom(), 0))
+        side = -1 if self.x + w / 2 < mx else 1
+        spots = [mx - w / 2 + s * (w / 2 + 20) for s in (side, -side)]
+        gx = next((x for x in spots if area.left() <= x <= area.right() + 1 - w), spots[0])
+        if self.pet in FLYING:
+            gy = max(area.top(), min(self.floor(area), my - h / 2))
+        else:                                  # 마우스와 같은 모니터에 들어서면 그 작업 표시줄 높이로
+            here = area if area.left() <= self.x + w / 2 <= area.right() else self.screen()
+            gy = self.y0 + max(-240 * dt, min(240 * dt, self.floor(here) - self.y0))
+        dx, dy = gx - self.x, gy - self.y0
+        far = math.hypot(dx, dy) if self.pet in FLYING else abs(dx)
+        self.chasing = far > (4 if self.chasing else 30)       # 마우스가 조금 움직일 때마다 움찔거리지 않게
+        self.gait = 1 if self.chasing else 0
+        if self.pet not in FLYING:
+            self.y0 = gy
+        if self.chasing:
+            k = min(1, max(110, min(800, far * 2.2)) * dt / far)
+            self.x += dx * k
+            if self.pet in FLYING:
+                self.y0 += dy * k
+            if abs(dx) > 8:
+                self.dir = 1 if dx > 0 else -1
+        else:
+            self.dir = 1 if mx > self.x + w / 2 else -1
+            if now > self.next_pounce:
+                self.pounce_at, self.next_pounce = now, now + random.uniform(*POUNCE_EVERY)
+
     def drop_down(self, dt, now):
         """공중에서 놓이면 그 모니터의 작업 표시줄 위까지 떨어진다. 세게 닿으면 한 번 통 튄다."""
         floor = self.floor(self.screen())
@@ -341,6 +413,12 @@ class Pet(QWidget):
         self.action, self.item = (self.demo, None) if self.demo else self.think(wall)
         if self.action in ASLEEP and now < self.awake_until:
             self.action = "work"
+        if self.play_until is not None:
+            self.action, self.item = "work", None              # 노는 동안에는 할 일이 있어도 마우스를 따라간다
+            if now > self.play_until:
+                self.play()
+        elif self.action in ASLEEP and self.coming(now):
+            self.action = "work"
         self.update_stage(now)
         self.on_tick(now, wall)
         self.update_alert(now)
@@ -351,22 +429,29 @@ class Pet(QWidget):
         if self.fall is not None:
             if not self.press:
                 self.drop_down(dt, now)
-        elif not self.press and not self.click.isActive() and not self.busy() and not still and self.alert_at is None and now - self.evolve_at > EVOLVE_SEC \
+        elif not self.press and not self.click.isActive() and not self.busy() and not still and not self.coming(now) and self.alert_at is None and now - self.evolve_at > EVOLVE_SEC \
                 and now - self.fountain_at > effects.FOUNTAIN_SEC and now - self.pat_at > PAT_SEC:
             before, facing = self.x, self.dir
-            want = 0 if self.looking(now) or now - self.turn_at < TURN_SEC else 1
-            self.gait += max(-dt / .35, min(dt / .35, want - self.gait))
-            if self.gait > 0:
-                self.swim(dt * self.gait)
-            if self.dir != facing and self.pet in walk.SIDE:       # 정면을 거쳐서 돌아선다
-                self.turn_at, self.gait = now, 0
+            if self.play_until is not None:
+                self.chase(dt, now)
+            else:
+                self.wander(dt, now, facing)
             if abs(self.x - before) > .02:
-                self.moved_at = now
-                self.walked += abs(self.x - before) / self.scale
+                self.moved_at = now            # 뛸 때는 발이 뒤로 가는 것처럼 보이지 않게 한 번에 두 장면까지만 넘긴다
+                self.walked += min(abs(self.x - before) / self.scale, 2 if self.play_until is not None else 99)
         else:
             self.gait = 0
         self.place()
         self.update()
+
+    def wander(self, dt, now, facing):
+        """혼자 돌아다니다가 가끔 멈춰서 쳐다본다."""
+        want = 0 if self.looking(now) or now - self.turn_at < TURN_SEC else 1
+        self.gait += max(-dt / .35, min(dt / .35, want - self.gait))
+        if self.gait > 0:
+            self.swim(dt * self.gait)
+        if self.dir != facing and self.pet in walk.SIDE:       # 정면을 거쳐서 돌아선다
+            self.turn_at, self.gait = now, 0
 
     def update_stage(self, now):
         """단계를 맞춘다. 커질 때만 진화 연출을 한다(시작 직후와 단계가 내려갈 때는 조용히)."""
@@ -384,7 +469,7 @@ class Pet(QWidget):
     def update_effects(self, now, wall):
         """돌아다니는 동안 가끔 재주를 부린다."""
         if now > self.next_jump:
-            busy = (self.press or self.alert_at is not None or self.fall is not None or self.click.isActive() or self.busy() or now - self.evolve_at < EVOLVE_SEC + 3
+            busy = (self.press or self.play_until is not None or self.coming(now) or self.alert_at is not None or self.fall is not None or self.click.isActive() or self.busy() or now - self.evolve_at < EVOLVE_SEC + 3
                     or now - self.fountain_at < effects.FOUNTAIN_SEC)
             if self.waves and self.action == "work" and not busy:
                 self.auto_trick(now)
@@ -395,6 +480,8 @@ class Pet(QWidget):
         t, c = time.monotonic(), self.scale
         if self.action in ("ask", "done") or t - self.pat_at < 1 or self.alert_at is not None and t - self.alert_at < ALERT_SEC:
             return abs(math.sin(t * 6)) * 12
+        if t - self.pounce_at < POUNCE_SEC:
+            return math.sin(math.pi * (t - self.pounce_at) / POUNCE_SEC) * 12 * c
         if self.pet == "whale":
             return 3 + math.sin(t * (1.2 if self.action != "work" else 2.4)) * 3
         if self.pet == "bee":
@@ -442,7 +529,7 @@ class Pet(QWidget):
     def update_alert(self, now):
         """맨 앞 알림을 말풍선에 띄우고, 시간이 다 되면 재주를 부리며 넘어간다."""
         if self.alert_at is None:
-            if self.alerts and not self.press and self.fall is None and not self.busy() and now - self.jump_at > self.trick_sec() \
+            if self.alerts and not self.press and self.fall is None and not self.busy() and not self.coming(now) and now - self.jump_at > self.trick_sec() \
                     and now - self.evolve_at > EVOLVE_SEC + 3 and now - self.fountain_at > effects.FOUNTAIN_SEC:
                 self.alert_at = now
         elif not self.alerts[0][1] and now - self.alert_at > (TEAMS_SEC if self.alerts[0][0] == TEAMS_TEXT else ALERT_SEC):
@@ -541,7 +628,8 @@ class Pet(QWidget):
         if since < EVOLVE_SEC - .6:            # 하얀 실루엣으로 깜빡이며 두 모습을 오간다. 갈수록 빨라진다
             white, eye = True, "closed"
             stage = self.stage if int(since * (2 + since * 4)) % 2 else self.old_stage
-        elif since < EVOLVE_SEC + 2 or t - self.fountain_at < effects.FOUNTAIN_SEC or t - self.jump_at < self.trick_sec():
+        elif since < EVOLVE_SEC + 2 or t - self.fountain_at < effects.FOUNTAIN_SEC or t - self.jump_at < self.trick_sec() \
+                or t - self.pounce_at < POUNCE_SEC or self.coming(t) and t - self.come_at > run.ARRIVE + .3:
             eye = "happy"
         front = (t < self.look_end and self.gait == 0 or t - self.turn_at < TURN_SEC) and a == "work" and not white and not t - self.jump_at < self.trick_sec()
         if self.pet == "whale":
@@ -557,6 +645,9 @@ class Pet(QWidget):
                 pose, step = "walk", int(self.hop() * 4 if self.pet == "rabbit" else self.walked % walk.FRAMES)
             elif front:
                 pose = "look"
+            if self.coming(t) and not white:
+                since = t - self.come_at
+                pose, step = ("run", int((since - run.AWAY) * 18) % run.FRAMES) if run.AWAY <= since < run.ARRIVE else ("", 0)
             args = self.pet, step, eye, stage, white, "rest" if asleep else pose, self.color
         key = args + (self.dir < 0,)
         if key not in self.cache:
@@ -581,6 +672,8 @@ class Pet(QWidget):
         if self.alert_at is not None:
             text, stay = self.alerts[0]
             return wrap(text) + (["누르면 닫혀요"] if stay else ["더블클릭하면 열려요"] if text == TEAMS_TEXT else [])
+        if time.monotonic() - self.say_at < SAY_SEC and not self.coming(time.monotonic()):
+            return [self.say]
         return [x for x in self.bubble_text() if x]
 
     def paintEvent(self, _):
@@ -597,7 +690,17 @@ class Pet(QWidget):
         jump = now - self.jump_at
         jumping, tilt = 0 <= jump < self.trick_sec(), 0
         whale, shift, squash = self.pet == "whale", 0, 1
-        foot, mid = rest + h, left + w / 2
+        foot, mid, zoom = rest + h, left + w / 2, 1
+        if self.coming(now) and not self.press:
+            since = now - self.come_at
+            zoom = run.zoom(since)
+            if zoom > 1:                       # 큰 크기로 쓸 때도 창 밖으로 잘리지 않게
+                zoom = 1 + (zoom - 1) * min(1, max(0, (foot - 4) / (run.GH * c) - 1) / (run.NEAR - 1))
+            hop = 14 * math.sin(math.pi * since / run.AWAY) if since < run.AWAY else 0
+            top = foot - h - (max(0, 1 - zoom) * 20 + hop) * c     # 멀수록 조금 위에 있다
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(20, 24, 40, 46))
+            p.drawEllipse(QRectF(mid - 12 * c * zoom, top + h - 2.4 * c * zoom + hop * c, 24 * c * zoom, 4 * c * zoom))
         half = min(int(WIN_W / 2 / c) - 1, max(38, round(w / c)))
         p.save()
         room, wide = (rest + h - 4) / c, WIN_W / 2 / c            # 발에서 창 위까지, 가운데에서 창 옆까지(칸)
@@ -624,6 +727,7 @@ class Pet(QWidget):
             tilt = 7 * effects._smooth((now - self.look_at - .7) / .3) * effects._smooth((self.look_end - .3 - now) / .3)
         elif self.pet == "penguin" and now - self.moved_at < .1 and not jumping:  # 뒤뚱뒤뚱
             tilt = 5 * math.sin(2 * math.pi * self.walked / walk.FRAMES) * self.gait
+        fw, fh = fw * zoom, fh * zoom
         p.translate(mid + shift, top + h - fh * squash / 2)
         p.rotate(tilt * self.dir)
         p.drawImage(QRectF(-fw / 2, -fh * squash / 2, fw, fh * squash), frame)
@@ -683,7 +787,7 @@ class Pet(QWidget):
             return
         d = e.globalPosition() - self.press[0]
         if self.dragging or d.manhattanLength() > 5:
-            self.dragging, self.jump_at = True, -99
+            self.dragging, self.jump_at, self.come_at = True, -99, -99
             self.x = self.press[1] + d.x()
             self.y0 = self.press[2] + d.y()
 
@@ -728,7 +832,7 @@ class Pet(QWidget):
         self.close_popup()
         if self.fall is not None or now - self.jump_at < self.trick_sec() or now - self.evolve_at < EVOLVE_SEC:
             return
-        self.jump_at, self.fountain_at, self.look_end = now, -99, -99
+        self.jump_at, self.fountain_at, self.look_end, self.come_at = now, -99, -99, -99
         self.next_jump = now + random.uniform(*JUMP_EVERY)
 
     def drop(self):
@@ -743,6 +847,11 @@ class Pet(QWidget):
     def build_menu(self):
         m = QMenu(self)
         self.menu_top(m)
+        a = m.addAction("놀아주기 (마우스 따라오기)", self.play)
+        a.setCheckable(True)
+        a.setChecked(self.play_until is not None)
+        if self.pet in run.RUNNERS:
+            m.addAction("이리 와! (멀리서 뛰어오기)", self.come)
         m.addAction("깨우기 (더블클릭)", self.wake)
         if time.monotonic() < self.awake_until:
             m.addAction("다시 재우기", lambda: setattr(self, "awake_until", -99))
@@ -800,7 +909,7 @@ class Pet(QWidget):
         (w, h), foot = self.size_px(), self.y0 + self.size_px()[1]
         setattr(self, key, value)
         if key == "pet":
-            self.jump_at = self.fountain_at = self.evolve_at = -99
+            self.jump_at = self.fountain_at = self.evolve_at = self.come_at = self.pounce_at = -99
         self.x, self.y0, self.target = self.x + (w - self.size_px()[0]) / 2, foot - self.size_px()[1], None
         self.save()
 

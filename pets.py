@@ -2,6 +2,7 @@
 from PIL import Image
 
 import look
+import run
 import walk
 from canvas import BR, BR2, C, FACE, GOLD, GOLD2, H, K, PINK, RED, W, WHT, big_eye, crown
 
@@ -81,7 +82,7 @@ def monkey(st, t, eye, pose):
     if st==2: c.l([(10,8),(30,8)],RED,2,False,b); c.p([(10,8),(5,5),(6,9)],RED)
     if st==3:
         c.l([(10,7),(30,7)],GOLD,2,False,b); c.p([(18,6),(20,3),(21,6)],GOLD); 
-        if pose != "climb": c.l([(35,8),(35,33)],RED,2,True); c.r((34,8,36,10),GOLD); c.r((34,31,36,33),GOLD)
+        if pose not in ("climb", "run"): c.l([(35,8),(35,33)],RED,2,True); c.r((34,8,36,10),GOLD); c.r((34,31,36,33),GOLD)
     if st and pose != "climb": c.e((27,23,32,28),BR2)
     return c.im
 
@@ -332,7 +333,10 @@ def tint(im, pet, color):
 
 
 def draw(pet, t=0, eye="open", stage=0, white=False, pose="", color=None):
-    """완성된 한 장면. pose: ""|climb|hold|dig|rest|crouch|hug|juggle|full|walk(옆모습)|look(정면), white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
+    """완성된 한 장면. pose: ""|climb|hold|dig|rest|crouch|hug|juggle|full|walk(옆모습)|look(정면)|run(이쪽으로 뛰어오기. 이것만 그림이 더 크다), white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
+    if pose == "run":
+        table = dict(zip(COLORS[pet][first_color(pet)][1:], COLORS[pet].get(color, COLORS[pet][first_color(pet)])[1:]))
+        return run.draw(pet, tint(PETS[pet][1](stage, 0, eye, pose), pet, color), stage, t, lambda c: table.get(c, c))
     im = walk.SIDE[pet](stage, t, eye) if pose == "walk" else look.LOOK[pet](stage, t, eye) if pose == "look" and pet in look.LOOK else PETS[pet][1](stage, t, eye, pose)
     im = tint(im, pet, color)
     out = Image.new("RGBA", (W, H))

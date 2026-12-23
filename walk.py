@@ -129,7 +129,7 @@ def monkey(st, t, eye):
     c = C()
     up, w = bob(t), sway(t)
     c.l([(9, 20 - up), (4, 18), (2, 13), (4 + w, 9), (7 + w, 10)], BR, 2, True)
-    b = trunk(c, t, (7, 15 - up, 28, 26 - up), BR, (112, 66, 40), FACE, 8, 21)
+    b = trunk(c, t, (7, 15 - up, 28, 26 - up), BR, (110, 66, 40), FACE, 8, 21)
     c.e((9, 16 - up, 23, 19 - up), BR2, False, b)
     c.e((13, 23 - up, 21, 30 - up), FACE, False, b)
     if st == 3:

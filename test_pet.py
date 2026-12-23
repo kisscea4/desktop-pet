@@ -2,6 +2,7 @@ import unittest
 
 import pets
 import props
+import run
 import sprite
 import walk
 
@@ -22,6 +23,17 @@ class PetTest(unittest.TestCase):
                     for t in range(10 if pose == "walk" and name != "rabbit" else 4):
                         self.assertGreaterEqual(pets.draw(name, t=t, stage=stage, pose=pose).getbbox()[3], 32)
                 self.assertIsNotNone(sprite.draw(stage=stage, front=True).getbbox())
+
+    def test_running_up(self):
+        for name in run.RUNNERS:
+            for color in pets.COLORS[name]:
+                for stage in range(4):
+                    for t in range(run.FRAMES):
+                        im = pets.draw(name, t=t, stage=stage, pose="run", color=color)
+                        self.assertEqual(im.size, (run.GW, run.GH))
+                        self.assertEqual(im.getbbox()[3], run.GH)
+        self.assertAlmostEqual(run.zoom(0), 1)
+        self.assertAlmostEqual(run.zoom(run.COME_SEC), 1)
 
     def test_tricks_start_and_end_on_the_ground(self):
         for name in list(pets.PETS)[1:]:
