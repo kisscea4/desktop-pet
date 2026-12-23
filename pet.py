@@ -28,6 +28,7 @@ import pets
 import props
 import sprite
 from dialogs import DayDialog, NoteDialog
+from flash import FlashWatch, Teams
 from reminders import REST_MIN, TIMERS, Reminders
 
 SETTINGS = HERE / "settings.json"
@@ -142,6 +143,8 @@ class Pet(QWidget):
         self.hello = HELLO[0]
         self.reminders = Reminders(self.settings.get("alerts"))
         self.alerts, self.alert_at, self.dialog = [], None, None      # 알릴 것들, 맨 앞 것이 뜬 시각, 열려 있는 입력 창
+        self.teams = Teams()
+        self.flash = FlashWatch(self.flashed) if demo is None else None
         self.cache = {}
         # 더블클릭(재주)과 구분하려고 한 번 클릭은 잠깐 기다렸다가 반응한다
         self.click = QTimer(self, interval=CLICK_WAIT_MS, singleShot=True, timeout=self.clicked)
@@ -388,6 +391,12 @@ class Pet(QWidget):
             self.alerts += found
             self.save()
 
+    def flashed(self, name):
+        """작업 표시줄에서 name이 깜박였다."""
+        if self.reminders.data["teams"] and self.isVisible() and not self.reminders.is_quiet(datetime.now()) \
+                and self.teams.flashed(name, time.monotonic()):
+            self.alerts.append(("Teams에서 알림이 왔어요!", False))
+
     def update_alert(self, now):
         """맨 앞 알림을 말풍선에 띄우고, 시간이 다 되면 재주를 부리며 넘어간다."""
         if self.alert_at is None:
@@ -446,7 +455,8 @@ class Pet(QWidget):
         d, now = self.reminders.data, datetime.now()
         sub = m.addMenu("알림")
         for key, label in (("hourly", "정각 알림 (평일 9~18시)"), ("lunch", f"점심 알림 ({d['lunch_at']})"),
-                           ("leave", f"퇴근 알림 ({d['leave_at']})"), ("rest", f"쉬는 시간 알림 ({REST_MIN}분마다)")):
+                           ("leave", f"퇴근 알림 ({d['leave_at']})"), ("rest", f"쉬는 시간 알림 ({REST_MIN}분마다)"),
+                           ("teams", "Teams 알림 (작업 표시줄이 깜박일 때)")):
             a = sub.addAction(label, lambda k=key: self.toggle_alert(k))
             a.setCheckable(True)
             a.setChecked(d[key])

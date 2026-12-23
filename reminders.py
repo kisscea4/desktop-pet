@@ -5,7 +5,7 @@ WORK = 9, 18                       # 정각 알림을 하는 시간(평일)
 REST_MIN, IDLE_MIN = 50, 5         # 이만큼 이어서 쓰면 쉬라고 하고, 이만큼 손을 떼면 쉰 것으로 본다
 GRACE = timedelta(minutes=5)       # 점심·퇴근 알림이 이보다 늦었으면 하지 않는다
 TIMERS = 5, 10, 25
-DEFAULT = {"hourly": True, "lunch": False, "lunch_at": "12:00", "leave": False, "leave_at": "18:00", "rest": False,
+DEFAULT = {"hourly": True, "lunch": False, "lunch_at": "12:00", "leave": False, "leave_at": "18:00", "rest": False, "teams": False,
            "notes": [], "timer": None, "quiet": 0}
 
 
