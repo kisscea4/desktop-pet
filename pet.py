@@ -155,6 +155,8 @@ class Pet(QWidget):
         self.cache = {}
         # 더블클릭(재주)과 구분하려고 한 번 클릭은 잠깐 기다렸다가 반응한다
         self.click = QTimer(self, interval=CLICK_WAIT_MS, singleShot=True, timeout=self.clicked)
+        self.teams_click = QTimer(self, interval=QApplication.doubleClickInterval() + 50, singleShot=True,
+                                  timeout=lambda: self.teams_shown() and self.dismiss())
         self.timer = QTimer(self, interval=40, timeout=self.tick)
         self.timer.start()
         self.guard = QTimer(self, interval=1000, timeout=self.every_second)
@@ -434,6 +436,9 @@ class Pet(QWidget):
                 and self.teams.flashed(name, time.monotonic()):
             self.alerts.append((TEAMS_TEXT, False))
 
+    def teams_shown(self):
+        return self.alert_at is not None and self.alerts[0][0] == TEAMS_TEXT
+
     def update_alert(self, now):
         """맨 앞 알림을 말풍선에 띄우고, 시간이 다 되면 재주를 부리며 넘어간다."""
         if self.alert_at is None:
@@ -575,7 +580,7 @@ class Pet(QWidget):
             return []                          # 뿌리는 것과 겹치지 않게 다 뿌리고 나서 말한다
         if self.alert_at is not None:
             text, stay = self.alerts[0]
-            return wrap(text) + (["누르면 닫혀요"] if stay else ["누르면 Teams가 열려요"] if text == TEAMS_TEXT else [])
+            return wrap(text) + (["누르면 닫혀요"] if stay else ["더블클릭하면 열려요"] if text == TEAMS_TEXT else [])
         return [x for x in self.bubble_text() if x]
 
     def paintEvent(self, _):
@@ -690,9 +695,10 @@ class Pet(QWidget):
             self.dragging, self.target = False, None
             self.drop()
         elif self.alert_at is not None:
-            if self.alerts[0][0] == TEAMS_TEXT:
-                open_teams(self.teams_window)
-            self.dismiss()
+            if self.teams_shown():             # 더블클릭인지 기다렸다가 닫는다
+                self.teams_click.start()
+            else:
+                self.dismiss()
         elif self.click_bubble(start):
             pass
         elif self.busy():
@@ -701,8 +707,12 @@ class Pet(QWidget):
             self.click.start()
 
     def mouseDoubleClickEvent(self, e):
-        """더블클릭하면 언제든 재주를 부린다. 말풍선 위에서는 하지 않는다."""
-        if e.button() == Qt.MouseButton.LeftButton and not self.bubble_rect.contains(e.position().toPoint()):
+        """더블클릭하면 언제든 재주를 부린다. Teams 말풍선 위에서는 Teams를 열고, 다른 말풍선 위에서는 아무것도 하지 않는다."""
+        if e.button() == Qt.MouseButton.LeftButton and self.teams_shown() and self.bubble_rect.contains(e.position().toPoint()):
+            self.teams_click.stop()
+            open_teams(self.teams_window)
+            self.dismiss()
+        elif e.button() == Qt.MouseButton.LeftButton and not self.bubble_rect.contains(e.position().toPoint()):
             self.jump()
 
     def wake(self):
