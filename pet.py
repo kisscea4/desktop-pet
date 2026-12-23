@@ -1,0 +1,602 @@
+"""작업 표시줄 위에 사는 도트 동물. 고래, 벌, 햄스터, 펭귄, 원숭이, 토끼 가운데 고른다.
+
+실행: pythonw pet.py   (미리 보기: --demo work|sleep [--pet bee] [--stage 0~3])
+클릭: 쓰다듬기 / 더블클릭: 재주 / 끌기: 옮기기 / 오른쪽 클릭: 메뉴
+"""
+import argparse
+import ctypes
+import json
+import math
+import random
+import sys
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "lib"))         # 옆에 lib 폴더가 있으면 그 안의 PySide6·Pillow를 쓴다
+
+from PySide6.QtCore import QLockFile, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QActionGroup, QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QApplication, QMenu, QWidget
+
+import effects
+import pets
+import props
+import sprite
+
+SETTINGS = HERE / "settings.json"
+WIN_W, WIN_H = 280, 420              # 동물을 가운데 두고 위아래로 말풍선 자리를 둔 투명 창
+EVOLVE_SEC = 3
+JUMP_EVERY = (40, 100)               # 돌아다니는 동안 자동 재주 사이의 간격(초)
+CLICK_WAIT_MS = 230
+FALL_GRAVITY, SPLASH_SEC = 1500, 1.4   # 공중에 놓았을 때 떨어지는 가속도(px/초²), 착지 물방울이 보이는 시간
+AWAKE_SEC = 600                      # 깨우면 할 일이 없어도 이만큼 돌아다닌다
+ASLEEP = ("sleep", "offline", "full")
+SCALES = ((1, "아주 작게"), (1.5, "작게"), (2, "보통"), (3, "크게"))
+EYE = {"work": "open", "ask": "open", "done": "happy", "error": "tired", "full": "closed",
+       "sleep": "closed", "offline": "closed"}
+GROW_MIN = (30, 180, 600)            # 함께 지낸 시간(분)이 이만큼 되면 다음 단계로 진화
+AWAKE_FOR, NAP_FOR = (240, 480), (60, 150)     # 스스로 깨어 있는 시간과 낮잠 시간(초)
+PAT_SEC = 2.2
+HELLO = ("기분 좋아요!", "오늘도 힘내요!", "같이 놀아요!", "잠깐 쉬어 가요")
+
+
+def read_settings(path):
+    try:
+        return json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def fullscreen_app():
+    """어느 모니터에서든 앞에 있는 프로그램이 전체 화면(발표·영상)인가."""
+    class Info(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+    u = ctypes.windll.user32
+    u.GetForegroundWindow.restype = u.MonitorFromWindow.restype = ctypes.c_void_p
+    hwnd = ctypes.c_void_p(u.GetForegroundWindow())
+    if not hwnd:
+        return False
+    name = ctypes.create_unicode_buffer(64)
+    u.GetClassNameW(hwnd, name, 64)
+    if name.value in ("Progman", "WorkerW", "Shell_TrayWnd"):
+        return False
+    r, info = wintypes.RECT(), Info(size=ctypes.sizeof(Info))
+    u.GetWindowRect(hwnd, ctypes.byref(r))
+    u.GetMonitorInfoW(ctypes.c_void_p(u.MonitorFromWindow(hwnd, 2)), ctypes.byref(info))
+    m = info.monitor
+    return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom and not u.IsZoomed(hwnd)
+
+
+class Pet(QWidget):
+    """혼자서도 잘 노는 동물. 다른 정보로 움직이게 하려면 이어받아 think, auto_stage, clicked 등을 바꾼다."""
+    AUTO_STAGE = "자동 (함께 지낸 30분·3시간·10시간에 진화)"
+
+    def __init__(self, demo=None, settings=None):
+        super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+                         | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setWindowTitle("Desktop Pet")
+        self.setFixedSize(WIN_W, WIN_H)
+        self.demo, self.settings_file = demo, settings or SETTINGS
+        self.settings = read_settings(self.settings_file)
+        self.scale = self.settings.get("scale", 2)
+        self.theme = self.settings.get("theme", "blue")
+        if self.theme not in sprite.THEMES:
+            self.theme = "blue"
+        self.pet = self.settings.get("pet", "whale")
+        if self.pet not in pets.PETS:
+            self.pet = "whale"
+        self.minutes = self.settings.get("minutes", 0)     # 함께 지낸 시간
+        self.fixed_stage = self.settings.get("stage")      # None이면 자동으로 진화
+        self.stage, self.old_stage, self.evolve_at, self.known = self.fixed_stage or 0, 0, -99, False
+        self.roam = self.settings.get("roam", "taskbar")
+        area = QApplication.primaryScreen().availableGeometry()
+        w, h = self.size_px()                  # x, y는 그림의 왼쪽 위(모든 모니터를 잇는 좌표)
+        self.x, self.y0 = area.left() + area.width() * .6, area.bottom() + 1 - h
+        self.target = None
+        self.waves = self.settings.get("waves", True)
+        self.fountain_at = self.jump_at = self.pat_at = self.moved_at = -99
+        self.next_jump = time.monotonic() + random.uniform(15, 40)
+        self.napping, self.nap_at = False, time.monotonic() + random.uniform(*AWAKE_FOR)
+        self.dir, self.last = -1, time.monotonic()
+        self.hidden_until = 0
+        self.press = None
+        self.awake_until = -99
+        self.fall, self.land_at = None, -99    # 떨어지는 속도(px/초). 떨어지는 중이 아니면 None
+        self.dragging = False
+        self.action, self.item, self.bubble_rect = "sleep", None, QRect()
+        self.hello = HELLO[0]
+        self.cache = {}
+        # 더블클릭(재주)과 구분하려고 한 번 클릭은 잠깐 기다렸다가 반응한다
+        self.click = QTimer(self, interval=CLICK_WAIT_MS, singleShot=True, timeout=self.clicked)
+        self.timer = QTimer(self, interval=40, timeout=self.tick)
+        self.timer.start()
+        self.guard = QTimer(self, interval=1000, timeout=self.every_second)
+        self.guard.start()
+
+    # ── 이어받아 바꾸는 곳 ──
+    def think(self, wall):
+        """(행동, 관련 항목). 한참 놀다가 가끔 낮잠을 잔다."""
+        now = time.monotonic()
+        if now > self.nap_at:
+            self.napping = not self.napping
+            self.nap_at = now + random.uniform(*(NAP_FOR if self.napping else AWAKE_FOR))
+        return "sleep" if self.napping else "work", None
+
+    def auto_stage(self):
+        return sum(self.minutes >= m for m in GROW_MIN)
+
+    def pace(self):
+        """초당 이동 거리(px)"""
+        return 50
+
+    def work_rate(self):
+        return 7
+
+    def breath(self):
+        """고래 물줄기 크기 0~1"""
+        return .8
+
+    def busy(self):
+        """창을 열어 두는 등 가만히 있어야 하는가."""
+        return False
+
+    def close_popup(self):
+        pass
+
+    def on_tick(self, now, wall):
+        pass
+
+    def auto_trick(self, now):
+        """가끔 스스로 재주를 부리거나 좋아하는 것을 뿌린다."""
+        if random.random() < .25:
+            self.fountain_at = now
+        else:
+            self.jump_at = now
+
+    def clicked(self):
+        """쓰다듬기"""
+        self.pat_at, self.hello = time.monotonic(), random.choice(HELLO)
+
+    def click_bubble(self, pos):
+        """말풍선을 눌렀을 때 할 일이 있으면 하고 True"""
+        return False
+
+    def bubble_text(self):
+        return [self.hello] if time.monotonic() - self.pat_at < PAT_SEC else []
+
+    def evolve_note(self):
+        return []
+
+    def menu_top(self, m):
+        m.addAction("쓰다듬기 (클릭)", self.clicked)
+
+    def paint_more(self, p, left, top, w, h, occupied):
+        pass
+
+    # ── 자리 ──
+    def stage_names(self):
+        return [f"{i + 1}단계 {n}" for i, n in enumerate(pets.PETS[self.pet][2])]
+
+    def trick_sec(self):
+        return props.TRICK_SEC[self.pet]
+
+    def screen(self):
+        """고래 가운데가 있는(없으면 가장 가까운) 모니터의 작업 영역."""
+        w, h = self.size_px()
+        cx, cy = self.x + w / 2, self.y0 + h / 2
+        areas = [s.availableGeometry() for s in QApplication.screens()]
+        return min(areas, key=lambda a: max(a.left() - cx, cx - a.right(), 0) + max(a.top() - cy, cy - a.bottom(), 0))
+
+    def floor(self, area):
+        """그 모니터의 작업 표시줄 바로 위에 앉는 높이."""
+        return area.bottom() + 1 - self.size_px()[1]
+
+    def new_target(self):
+        """다음에 헤엄쳐 갈 곳. all: 아무 모니터 아무 곳, taskbar: 모든 모니터의 작업 표시줄 위, bottom: 지금 모니터만."""
+        w, _ = self.size_px()
+        area = self.screen() if self.roam == "bottom" else random.choice(QApplication.screens()).availableGeometry()
+        x = random.uniform(area.left(), max(area.left(), area.right() - w))
+        if self.roam != "all":
+            return x, self.floor(area)
+        return x, random.uniform(area.top() + 20, max(area.top() + 20, self.floor(area)))
+
+    def drop_down(self, dt, now):
+        """공중에서 놓이면 그 모니터의 작업 표시줄 위까지 떨어진다. 세게 닿으면 한 번 통 튄다."""
+        floor = self.floor(self.screen())
+        self.fall += FALL_GRAVITY * dt
+        self.y0 += self.fall * dt
+        if self.y0 < floor:
+            return
+        self.y0 = floor
+        if self.fall > 500:
+            self.land_at, self.fall = now, -self.fall * .22
+        else:
+            self.fall = None
+
+    def swim(self, dt):
+        """깨어 있으면 돌아다니고, 쉴 때는 작업 표시줄 위로 내려가 방해되지 않게 있는다."""
+        w, _ = self.size_px()
+        if self.action == "work":
+            step = self.pace() * dt * (1.6 if time.monotonic() - self.jump_at < self.trick_sec() else 1)
+            if self.target is None or math.dist(self.target, (self.x, self.y0)) <= step + 1:
+                self.target = self.new_target()
+            goal = self.target
+            if self.roam != "all" and abs(goal[0] - self.x) > step:
+                # 가는 동안에는 지금 있는 모니터의 작업 표시줄 높이를 따른다(모니터마다 높이가 달라도 맞게)
+                line = self.floor(self.screen())
+                self.y0 += max(-240 * dt, min(240 * dt, line - self.y0))
+                goal = goal[0], self.y0
+        elif self.action in ("sleep", "offline", "full"):
+            self.target, step = None, 60 * dt
+            area = self.screen()
+            goal = max(area.left(), min(area.right() - w, self.x)), self.floor(area)
+        else:
+            return
+        dx, dy = goal[0] - self.x, goal[1] - self.y0
+        far = math.hypot(dx, dy)
+        if far <= step or far < .5:
+            self.x, self.y0 = goal
+            return
+        self.x += dx / far * step
+        self.y0 += dy / far * step
+        if abs(dx) > 8:
+            self.dir = 1 if dx > 0 else -1
+
+    def size_px(self):
+        w, h = sprite.size(self.stage)
+        return w * self.scale, h * self.scale
+
+    # ── 움직임 ──
+    def tick(self):
+        now, wall = time.monotonic(), time.time()
+        dt, self.last = min(.1, now - self.last), now
+        self.action, self.item = (self.demo, None) if self.demo else self.think(wall)
+        if self.action in ASLEEP and now < self.awake_until:
+            self.action = "work"
+        self.update_stage(now)
+        self.on_tick(now, wall)
+        self.update_effects(now, wall)
+        still = self.pet in props.STILL and now - self.jump_at < self.trick_sec()
+        if self.fall is not None:
+            if not self.press:
+                self.drop_down(dt, now)
+        elif not self.press and not self.click.isActive() and not self.busy() and not still and now - self.evolve_at > EVOLVE_SEC \
+                and now - self.fountain_at > effects.FOUNTAIN_SEC and now - self.pat_at > PAT_SEC:
+            before = self.x
+            self.swim(dt)
+            if abs(self.x - before) > .1:
+                self.moved_at = now
+        self.place()
+        self.update()
+
+    def update_stage(self, now):
+        """단계를 맞춘다. 커질 때만 진화 연출을 한다(시작 직후와 단계가 내려갈 때는 조용히)."""
+        target = self.fixed_stage if self.fixed_stage is not None else self.auto_stage()
+        if target is None:
+            return
+        if target != self.stage:
+            if self.known and target > self.stage:
+                self.old_stage, self.evolve_at = self.stage, now
+            (w, h), self.stage = self.size_px(), target
+            nw, nh = self.size_px()
+            self.x, self.y0 = self.x + (w - nw) / 2, self.y0 + h - nh
+        self.known = True
+
+    def update_effects(self, now, wall):
+        """돌아다니는 동안 가끔 재주를 부린다."""
+        if now > self.next_jump:
+            busy = (self.press or self.fall is not None or self.click.isActive() or self.busy() or now - self.evolve_at < EVOLVE_SEC + 3
+                    or now - self.fountain_at < effects.FOUNTAIN_SEC)
+            if self.waves and self.action == "work" and not busy:
+                self.auto_trick(now)
+            self.next_jump = now + random.uniform(*JUMP_EVERY)
+
+    def bob(self):
+        """바닥에서 떠 있는 높이(px)"""
+        t, c = time.monotonic(), self.scale
+        if self.action in ("ask", "done") or t - self.pat_at < 1:
+            return abs(math.sin(t * 6)) * 12
+        if self.pet == "whale":
+            return 3 + math.sin(t * (1.2 if self.action != "work" else 2.4)) * 3
+        if self.pet == "bee":
+            return 8 * c if self.action == "sleep" else 0 if self.action in ASLEEP else (5 + 2 * math.sin(t * 3)) * c
+        if t - self.moved_at < .15:            # 토끼는 깡충깡충, 나머지는 아장아장
+            return abs(math.sin(t * 6)) * 5 * c if self.pet == "rabbit" else abs(math.sin(t * 11)) * c
+        return 0
+
+    def place(self):
+        w, h = self.size_px()
+        self.move(round(self.x + w / 2 - WIN_W / 2), round(self.y0 + h / 2 - WIN_H / 2))
+
+    def check_visible(self):
+        show = time.monotonic() > self.hidden_until and (self.demo is not None or not fullscreen_app())
+        if show != self.isVisible():
+            self.setVisible(show)
+
+    def every_second(self):
+        self.check_visible()
+        if self.demo is None and self.isVisible():
+            before, self.minutes = self.minutes, self.minutes + 1 / 60
+            if int(before / 5) != int(self.minutes / 5):       # 5분마다 저장
+                self.save()
+
+    # ── 그리기 ──
+    def frame(self):
+        t, a = time.monotonic(), self.action
+        rate = 7 if a == "done" else self.work_rate() if a == "work" else 2
+        eye = EYE[a]
+        if a == "work":
+            eye = "closed" if t % 4 < .15 else "open"
+        spout = 0 if a in ("sleep", "offline", "full") else self.breath()
+        stage, white, since = self.stage, False, t - self.evolve_at
+        if since < EVOLVE_SEC - .6:            # 하얀 실루엣으로 깜빡이며 두 모습을 오간다. 갈수록 빨라진다
+            white, eye = True, "closed"
+            stage = self.stage if int(since * (2 + since * 4)) % 2 else self.old_stage
+        elif since < EVOLVE_SEC + 2 or t - self.fountain_at < effects.FOUNTAIN_SEC or t - self.jump_at < self.trick_sec():
+            eye = "happy"
+        if self.pet == "whale":
+            args = int(t * rate) % 4, eye, round(spout, 1), a == "full", stage, self.theme, white
+        else:                                  # 걷거나 재주를 부릴 때만 발을 움직인다. 벌은 깨어 있으면 늘 날갯짓한다
+            jump, pose = t - self.jump_at, ""
+            if jump < self.trick_sec():
+                rate, pose = 10, props.pose(self.pet, jump, 1, 90, 60)[3]
+            asleep = a in ASLEEP and not jump < self.trick_sec()
+            moving = self.pet == "bee" and not asleep or jump < self.trick_sec() and pose != "hold" or t - self.moved_at < .15
+            args = self.pet, int(t * (14 if self.pet == "bee" else rate)) % 2 if moving else 0, eye, stage, white, "rest" if asleep else pose
+        key = args + (self.dir < 0,)
+        if key not in self.cache:
+            if len(self.cache) > 300:
+                self.cache.clear()
+            im = sprite.draw(*args) if self.pet == "whale" else pets.draw(*args)
+            img = QImage(im.tobytes(), im.width, im.height, im.width * 4, QImage.Format.Format_RGBA8888).copy()
+            self.cache[key] = img.flipped(Qt.Orientation.Horizontal) if key[-1] else img
+        return self.cache[key]
+
+    def bubble_lines(self):
+        """말풍선 문구. 평소에는 비워 둔다."""
+        if self.busy():
+            return []
+        since = time.monotonic() - self.evolve_at
+        if 0 < since < EVOLVE_SEC + 3:
+            if since > EVOLVE_SEC - .6:
+                return ["진화했어요!", self.stage_names()[self.stage]] + self.evolve_note()
+            return [f"{pets.PETS[self.pet][0]}의 몸이 빛나요…"]
+        if time.monotonic() - self.fountain_at < effects.FOUNTAIN_SEC - .8:
+            return []                          # 뿌리는 것과 겹치지 않게 다 뿌리고 나서 말한다
+        return [x for x in self.bubble_text() if x]
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        w, h = self.size_px()
+        frame = self.frame()
+        fw, fh = frame.width() * self.scale, frame.height() * self.scale
+        left = self.x - self.pos().x()
+        rest = self.y0 - self.pos().y()
+        top = rest - self.bob()
+        now, c = time.monotonic(), self.scale
+        colors = sprite.THEMES[self.theme][1]
+        water, light, deep = colors[8], colors[9], colors[3] if self.theme == "mono" else (86, 170, 236)
+        jump = now - self.jump_at
+        jumping, tilt = 0 <= jump < self.trick_sec(), 0
+        whale, shift, squash = self.pet == "whale", 0, 1
+        foot, mid = rest + h, left + w / 2
+        half = min(int(WIN_W / 2 / c) - 1, max(38, round(w / c)))
+        p.save()
+        room, wide = (rest + h - 4) / c, WIN_W / 2 / c            # 발에서 창 위까지, 가운데에서 창 옆까지(칸)
+        if jumping and whale:
+            down, tilt = effects.jump_pose(jump, h, min(h * .4 + 48 * c, rest - 8))
+            edge = max(0, 1 - jump / .3, (jump - effects.JUMP_SEC + .3) / .3)      # 평소의 둥실거림과 이어지게
+            top = rest + down - self.bob() * edge
+            effects.waves(p, jump, mid, foot, half, c, water, light, deep, self.dir, True)
+            p.setClipRect(QRectF(0, 0, WIN_W, foot))                             # 수면 아래는 보이지 않는다
+        elif jumping:
+            dx, up, tilt, _ = props.pose(self.pet, jump, c, room, wide)
+            edge = max(0, 1 - jump / .3, (jump - self.trick_sec() + .3) / .3)
+            shift, top = dx * self.dir * c, rest - up * c - self.bob() * edge
+            props.scenery(p, self.pet, jump, mid, foot, c, self.dir, True, room, wide)
+            if self.pet == "penguin":
+                p.setClipRect(QRectF(0, 0, WIN_W, foot))
+        elif not whale and self.action == "sleep":                               # 새근새근
+            squash = .95 + .03 * math.sin(now * 2)
+            if self.pet == "bee":
+                props.stamp(p, "bed", mid, foot, c)
+        if self.fall is not None and not self.press:
+            top, tilt = rest, max(-12, min(28, self.fall / 40))                  # 빠를수록 머리가 아래로
+        p.translate(mid + shift, top + h - fh * squash / 2)
+        p.rotate(tilt * self.dir)
+        p.drawImage(QRectF(-fw / 2, -fh * squash / 2, fw, fh * squash), frame)
+        p.restore()
+        if jumping and not whale:
+            props.scenery(p, self.pet, jump, mid, foot, c, self.dir, False, room, wide)
+        elif jumping:
+            effects.waves(p, jump, mid, foot, half, c, water, light, deep, self.dir, False)
+            effects.splashes(p, jump, mid, foot, c, water, light)
+        if now - self.land_at < SPLASH_SEC:
+            effects.landing(p, now - self.land_at, mid, foot, c, *((water, light) if self.pet in ("whale", "penguin") else (props.DUST, props.SAND)))
+        burst = now - self.fountain_at
+        if burst < effects.FOUNTAIN_SEC and not whale:
+            props.throw(p, self.pet, burst, mid, top + h * .3, c, rest + h)
+        elif burst < effects.FOUNTAIN_SEC:
+            hx, hy = sprite.hole(self.stage)
+            hx = hx if self.dir > 0 else sprite.size(self.stage)[0] - hx
+            effects.fountain(p, burst, left + hx * c, top + hy * c, c, water, light, rest + h)
+        props.hearts(p, now - self.pat_at, mid, top + h * .2, c)
+        font = QFont("Malgun Gothic", 9)
+        if self.action == "sleep" and not self.busy() and not jumping:
+            p.setFont(QFont("Consolas", 10, QFont.Weight.Bold))
+            p.setPen(QColor(62, 115, 192))
+            n = int(time.monotonic() * .8) % 4
+            for i in range(n):
+                p.drawText(QPoint(round(left + w * (.25 if self.dir < 0 else .7) + i * 8), round(top + h * .36 - i * 9)), "z")
+        lines = self.bubble_lines()
+        self.bubble_rect = QRect()
+        if lines:
+            p.setFont(font)
+            fm = QFontMetrics(font)
+            bw, bh = max(fm.horizontalAdvance(x) for x in lines) + 20, fm.height() * len(lines) + 12
+            area = self.screen()
+            low = max(2, area.left() - self.pos().x() + 2)
+            high = min(WIN_W, area.right() - self.pos().x()) - bw - 2
+            bx = max(low, min(high, left + w / 2 - bw / 2))
+            by = rest - 18 - bh
+            if self.pos().y() + by < area.top():       # 화면 맨 위면 아래에 띄운다
+                by = rest + h + 6
+            self.bubble_rect = QRect(round(bx), round(by), round(bw), round(bh))
+            p.setPen(QColor(31, 38, 77))
+            p.setBrush(QColor(255, 255, 255))
+            p.drawRect(self.bubble_rect)
+            for i, line in enumerate(lines):
+                p.drawText(self.bubble_rect.left() + 10, self.bubble_rect.top() + 6 + fm.ascent() + i * fm.height(), line)
+        self.paint_more(p, left, top, w, h, bool(lines) or jumping or burst < effects.FOUNTAIN_SEC)
+        p.end()
+
+    # ── 마우스 ──
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.press = (e.globalPosition(), self.x, self.y0, e.position().toPoint())
+            self.dragging = False
+
+    def mouseMoveEvent(self, e):
+        if not self.press:
+            return
+        d = e.globalPosition() - self.press[0]
+        if self.dragging or d.manhattanLength() > 5:
+            self.dragging, self.jump_at = True, -99
+            self.x = self.press[1] + d.x()
+            self.y0 = self.press[2] + d.y()
+
+    def mouseReleaseEvent(self, e):
+        if not self.press or e.button() != Qt.MouseButton.LeftButton:
+            return
+        start, self.press = self.press[3], None
+        if self.dragging:
+            self.dragging, self.target = False, None
+            self.drop()
+        elif self.click_bubble(start):
+            pass
+        elif self.busy():
+            self.close_popup()
+        else:
+            self.click.start()
+
+    def mouseDoubleClickEvent(self, e):
+        """더블클릭하면 언제든 재주를 부린다. 말풍선 위에서는 하지 않는다."""
+        if e.button() == Qt.MouseButton.LeftButton and not self.bubble_rect.contains(e.position().toPoint()):
+            self.jump()
+
+    def wake(self):
+        """자는 동물을 깨운다. 이미 깨어 있으면 이 시간까지는 자지 않는다."""
+        self.awake_until, self.target = time.monotonic() + AWAKE_SEC, None
+
+    def jump(self):
+        """지금 점프. 자고 있으면 깨우고, 자동 점프를 꺼 두었어도 한다. 점프나 진화 중이면 그대로 둔다."""
+        now = time.monotonic()
+        self.wake()
+        self.click.stop()
+        self.close_popup()
+        if self.fall is not None or now - self.jump_at < self.trick_sec() or now - self.evolve_at < EVOLVE_SEC:
+            return
+        self.jump_at, self.fountain_at = now, -99
+        self.next_jump = now + random.uniform(*JUMP_EVERY)
+
+    def drop(self):
+        """끌어다 놓으면 그 모니터의 작업 표시줄 위로 떨어진다. 화면 전체를 다니는 방식은 메뉴에서만 고른다."""
+        area, (w, _) = self.screen(), self.size_px()
+        self.x = max(area.left(), min(area.right() + 1 - w, self.x))
+        self.fall = 0
+        if self.roam == "all":
+            self.roam = "taskbar"
+        self.save()
+
+    def build_menu(self):
+        m = QMenu(self)
+        self.menu_top(m)
+        m.addAction("깨우기 (더블클릭)", self.wake)
+        if time.monotonic() < self.awake_until:
+            m.addAction("다시 재우기", lambda: setattr(self, "awake_until", -99))
+        m.addSeparator()
+
+        def choices(title, key, options):
+            sub = m.addMenu(title)
+            group = QActionGroup(sub)
+            for value, label, icon in options:
+                a = sub.addAction(label, lambda v=value: self.choose(key, v))
+                a.setCheckable(True)
+                a.setChecked(getattr(self, key) == value)
+                group.addAction(a)
+                if icon:
+                    a.setIcon(icon)
+
+        def swatch(theme):
+            pix = QPixmap(14, 14)
+            pix.fill(QColor(*sprite.THEMES[theme][1][1][:3]))
+            return QIcon(pix)
+
+        choices("동물", "pet", [(k, v[0], None) for k, v in pets.PETS.items()])
+        if self.pet == "whale":
+            choices("색", "theme", [(k, v[0], swatch(k)) for k, v in sprite.THEMES.items()])
+        choices("크기", "scale", [(v, label, None) for v, label in SCALES])
+        choices("모습", "fixed_stage", [(None, self.AUTO_STAGE, None)]
+                + [(i, name, None) for i, name in enumerate(self.stage_names())])
+        choices("다니는 곳", "roam", [("taskbar", "모든 모니터의 작업 표시줄 위", None),
+                                      ("bottom", "지금 모니터의 작업 표시줄 위", None), ("all", "화면 전체", None)])
+        m.addSeparator()
+        a = m.addAction("가끔 자동으로 재주 부리기", lambda: self.choose("waves", not self.waves))
+        a.setCheckable(True)
+        a.setChecked(self.waves)
+        _, _, _, trick, burst = pets.PETS[self.pet]
+        m.addAction(f"지금 {burst}", lambda: setattr(self, "fountain_at", time.monotonic()))
+        m.addAction(f"지금 {trick} (더블클릭)", self.jump)
+        m.addSeparator()
+        m.addAction("1시간 숨기기", self.snooze)
+        m.addAction("종료", QApplication.quit)
+        return m
+
+    def contextMenuEvent(self, e):
+        self.press = None
+        self.build_menu().exec(e.globalPos())
+
+    def choose(self, key, value):
+        (w, h), foot = self.size_px(), self.y0 + self.size_px()[1]
+        setattr(self, key, value)
+        if key == "pet":
+            self.jump_at = self.fountain_at = self.evolve_at = -99
+        self.x, self.y0, self.target = self.x + (w - self.size_px()[0]) / 2, foot - self.size_px()[1], None
+        self.save()
+
+    def snooze(self):
+        self.hidden_until = time.monotonic() + 3600
+        self.check_visible()
+
+    def save(self):
+        if self.demo is None:
+            self.settings_file.write_text(json.dumps({"pet": self.pet, "scale": self.scale, "roam": self.roam, "waves": self.waves,
+                                                      "theme": self.theme, "stage": self.fixed_stage, "minutes": round(self.minutes, 1)}), "utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--demo", choices=("work", "sleep"), help="설정을 저장하지 않고 이 모습으로 띄운다")
+    ap.add_argument("--pet", choices=list(pets.PETS))
+    ap.add_argument("--stage", type=int, choices=range(4))
+    args = ap.parse_args()
+    app = QApplication(sys.argv[:1])
+    app.setQuitOnLastWindowClosed(False)
+    lock = QLockFile(str(HERE / "pet.lock"))
+    if not args.demo and not lock.tryLock(100):
+        return
+    pet = Pet(args.demo)
+    if args.demo:
+        pet.pet = args.pet or pet.pet
+        pet.fixed_stage = pet.fixed_stage if args.stage is None else args.stage
+    pet.show()
+    app.exec()
+    pet.save()
+
+
+if __name__ == "__main__":
+    main()
