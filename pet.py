@@ -43,7 +43,7 @@ CLICK_WAIT_MS = 230
 FALL_GRAVITY, SPLASH_SEC = 1500, 1.4   # 공중에 놓았을 때 떨어지는 가속도(px/초²), 착지 물방울이 보이는 시간
 AWAKE_SEC = 600                      # 깨우면 할 일이 없어도 이만큼 돌아다닌다
 ASLEEP = ("sleep", "offline", "full")
-SCALES = ((1, "아주 작게"), (1.5, "작게"), (2, "보통"), (3, "크게"))
+SCALES = ((1, "아주 작게"), (1.25, "작게"), (1.5, "조금 작게"), (2, "보통"), (3, "크게"))
 EYE = {"work": "open", "ask": "open", "done": "happy", "error": "tired", "full": "closed",
        "sleep": "closed", "offline": "closed"}
 GROW_MIN = (30, 180, 600)            # 함께 지낸 시간(분)이 이만큼 되면 다음 단계로 진화
