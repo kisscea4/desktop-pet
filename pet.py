@@ -117,6 +117,7 @@ class Pet(QWidget):
         self.pet = self.settings.get("pet", "whale")
         if self.pet not in pets.PETS:
             self.pet = "whale"
+        self.colors = dict(self.settings.get("colors") or {})       # 고래 말고 다른 동물들의 색 {동물: 색}
         self.minutes = self.settings.get("minutes", 0)     # 함께 지낸 시간
         self.fixed_stage = self.settings.get("stage")      # None이면 자동으로 진화
         self.stage, self.old_stage, self.evolve_at, self.known = self.fixed_stage or 0, 0, -99, False
@@ -206,6 +207,25 @@ class Pet(QWidget):
 
     def paint_more(self, p, left, top, w, h, occupied):
         pass
+
+    @property
+    def color(self):
+        """지금 동물의 색 이름"""
+        if self.pet == "whale":
+            return self.theme
+        c = self.colors.get(self.pet)
+        return c if c in pets.COLORS[self.pet] else pets.first_color(self.pet)
+
+    @color.setter
+    def color(self, value):
+        if self.pet == "whale":
+            self.theme = value
+        else:
+            self.colors[self.pet] = value
+
+    def body_rgb(self):
+        """몸 색 (r, g, b)"""
+        return sprite.THEMES[self.theme][1][1][:3] if self.pet == "whale" else pets.COLORS[self.pet][self.color][1]
 
     # ── 자리 ──
     def stage_names(self):
@@ -477,7 +497,7 @@ class Pet(QWidget):
                 rate, pose = 10, props.pose(self.pet, jump, 1, 90, 60)[3]
             asleep = a in ASLEEP and not jump < self.trick_sec()
             moving = self.pet == "bee" and not asleep or jump < self.trick_sec() and pose != "hold" or t - self.moved_at < .15
-            args = self.pet, int(t * (14 if self.pet == "bee" else rate)) % 2 if moving else 0, eye, stage, white, "rest" if asleep else pose
+            args = self.pet, int(t * (14 if self.pet == "bee" else rate)) % 2 if moving else 0, eye, stage, white, "rest" if asleep else pose, self.color
         key = args + (self.dir < 0,)
         if key not in self.cache:
             if len(self.cache) > 300:
@@ -580,7 +600,7 @@ class Pet(QWidget):
             if self.pos().y() + by - 10 < area.top():       # 화면 맨 위면 아래에 띄운다
                 by = rest + h + 14
             self.bubble_rect = QRect(round(bx), round(by), round(bw), round(bh))
-            style = props.bubble_style(self.pet, colors)
+            style = props.bubble_style(self.pet, colors, self.color)
             props.bubble(p, bx, by, bw, bh, left + w / 2, by > rest, style)
             p.setPen(QColor(*style[3]))
             for i, line in enumerate(lines):
@@ -668,14 +688,17 @@ class Pet(QWidget):
                 if icon:
                     a.setIcon(icon)
 
-        def swatch(theme):
+        def swatch(rgb):
             pix = QPixmap(14, 14)
-            pix.fill(QColor(*sprite.THEMES[theme][1][1][:3]))
+            pix.fill(QColor(*rgb[:3]))
             return QIcon(pix)
 
         choices("동물", "pet", [(k, v[0], None) for k, v in pets.PETS.items()])
         if self.pet == "whale":
-            choices("색", "theme", [(k, v[0], swatch(k)) for k, v in sprite.THEMES.items()])
+            options = [(k, v[0], swatch(v[1][1])) for k, v in sprite.THEMES.items()]
+        else:
+            options = [(k, v[0], swatch(v[1])) for k, v in pets.COLORS[self.pet].items()]
+        choices("색", "color", options)
         choices("크기", "scale", [(v, label, None) for v, label in SCALES])
         choices("모습", "fixed_stage", [(None, self.AUTO_STAGE, None)]
                 + [(i, name, None) for i, name in enumerate(self.stage_names())])
@@ -714,7 +737,7 @@ class Pet(QWidget):
     def save(self):
         if self.demo is None:
             self.settings_file.write_text(json.dumps({"pet": self.pet, "scale": self.scale, "roam": self.roam, "waves": self.waves,
-                                                      "theme": self.theme, "stage": self.fixed_stage, "minutes": round(self.minutes, 1), "alerts": self.reminders.data},
+                                                      "theme": self.theme, "colors": self.colors, "stage": self.fixed_stage, "minutes": round(self.minutes, 1), "alerts": self.reminders.data},
                                                      ensure_ascii=False), "utf-8")
 
 

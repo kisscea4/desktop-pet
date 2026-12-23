@@ -7,7 +7,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage
 
 import effects
-from pets import C, GOLD, K, PINK, RED, WHT
+from pets import COLORS, C, GOLD, K, PINK, RED, WHT
 
 TRICK_SEC = {"whale": effects.JUMP_SEC, "bee": 4.3, "hamster": 4.3, "penguin": effects.JUMP_SEC, "monkey": 6, "rabbit": 4.8}
 STILL = ("monkey", "rabbit")               # 재주를 부리는 동안 제자리에 있는 동물
@@ -147,13 +147,17 @@ BUBBLES = {
 }
 
 
-def bubble_style(pet, theme):
+def bubble_style(pet, theme, color=None):
     """theme: 고래 몸 색들(sprite.THEMES의 색 순서)"""
     if pet != "whale":
-        return BUBBLES[pet]
-    dark, body, light, shade = (tuple(c[:3]) for c in theme[:4])
+        if color not in list(COLORS[pet])[1:]:
+            return BUBBLES[pet]
+        _, body, light, shade = COLORS[pet][color]
+        dark, icon = tuple(round(v * .55) for v in shade), BUBBLES[pet][4]
+    else:
+        (dark, body, light, shade), icon = (tuple(c[:3]) for c in theme[:4]), "drop"
     mix = lambda a, k: tuple(round(v + (255 - v) * k) for v in a)
-    return mix(light, .72), shade, mix(light, .25), tuple(round(v * .8) for v in dark), "drop"
+    return mix(light, .72), shade, mix(light, .25), tuple(round(v * .8) for v in dark), icon
 
 
 def bubble(p, x, y, w, h, tail, below, style):
