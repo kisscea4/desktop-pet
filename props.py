@@ -9,10 +9,11 @@ from PySide6.QtGui import QColor, QImage
 import effects
 from pets import COLORS, C, GOLD, K, PINK, RED, WHT
 
-TRICK_SEC = {"whale": effects.JUMP_SEC, "bee": 4.3, "hamster": 4.3, "penguin": effects.JUMP_SEC, "monkey": 6, "rabbit": 4.8, "cat": 5}
-STILL = ("monkey", "rabbit", "cat")               # 재주를 부리는 동안 제자리에 있는 동물
+TRICK_SEC = {"whale": effects.JUMP_SEC, "bee": 4.3, "hamster": 4.3, "penguin": effects.JUMP_SEC, "monkey": 6, "rabbit": 4.8, "cat": 5, "squirrel": 5}
+STILL = ("monkey", "rabbit", "cat", "squirrel")               # 재주를 부리는 동안 제자리에 있는 동물
 DUST, SAND = (214, 196, 168), (240, 228, 206)
 ORANGE, LEAF, LEAF2 = (246, 140, 50), (84, 176, 88), (46, 134, 78)
+EAT = 3.5                                  # 다람쥐가 도토리를 먹기 시작하는 시각
 WHEEL = 26                                 # 쳇바퀴 반지름
 
 
@@ -117,6 +118,21 @@ def _small_yarn():
     return _yarn().resize((9, 9), Image.Resampling.NEAREST)
 
 
+def _acorn():
+    c = C(9, 11)
+    c.p([(2, 5), (6, 5), (6, 7), (4, 9), (2, 7)], (222, 156, 78))
+    c.r((3, 6, 3, 7), (250, 206, 140))
+    c.p([(1, 4), (2, 2), (6, 2), (7, 4)], (124, 76, 46))
+    c.r((4, 1, 4, 1), (124, 76, 46))
+    return c.im
+
+
+def _maple():
+    c = C(9, 9)
+    c.p([(4, 1), (5, 3), (7, 3), (6, 5), (4, 7), (2, 5), (1, 3), (3, 3)], (238, 120, 52))
+    return c.im
+
+
 def _heart():
     c = C(9, 8)
     c.p([(4, 6), (1, 3), (1, 2), (2, 1), (4, 2), (6, 1), (7, 2), (7, 3)], (255, 96, 130))
@@ -132,8 +148,9 @@ def _drop():
 
 MAKE = {"drop": _drop, "palm": _palm, "banana": _banana, "bunch3": lambda: _bunch(3), "bunch2": lambda: _bunch(2), "carrot": _carrot,
         "carrot1": lambda: _carrot(1), "carrot2": lambda: _carrot(2), "small_carrot": _small_carrot, "leaf": _leaf, "seed": _seed,
-        "fish": _fish, "honey": _honey, "blossom": _blossom, "bed": _bed, "yarn0": _yarn, "yarn1": lambda: _yarn(1), "small_yarn": _small_yarn, "heart": _heart}
-THROW = {"bee": ("honey", "blossom"), "hamster": ("seed",), "penguin": ("fish",), "monkey": ("banana",), "rabbit": ("small_carrot",), "cat": ("small_yarn",)}
+        "fish": _fish, "honey": _honey, "blossom": _blossom, "bed": _bed, "yarn0": _yarn, "yarn1": lambda: _yarn(1), "small_yarn": _small_yarn, "acorn": _acorn, "maple": _maple, "heart": _heart}
+THROW = {"bee": ("honey", "blossom"), "hamster": ("seed",), "penguin": ("fish",), "monkey": ("banana",), "rabbit": ("small_carrot",), "cat": ("small_yarn",),
+         "squirrel": ("acorn", "acorn", "maple")}
 
 
 @lru_cache(None)
@@ -159,6 +176,7 @@ BUBBLES = {
     "monkey": ((238, 248, 222), (72, 128, 66), (194, 226, 158), (46, 78, 40), "banana"),
     "rabbit": ((255, 238, 243), (214, 104, 138), (255, 206, 220), (120, 44, 72), "small_carrot"),
     "cat": ((255, 244, 232), (200, 104, 44), (252, 208, 166), (96, 52, 24), "small_yarn"),
+    "squirrel": ((246, 238, 222), (126, 78, 46), (226, 200, 162), (76, 46, 28), "acorn"),
 }
 
 
@@ -235,7 +253,23 @@ def pose(pet, t, c, room, wide):
         back = effects._smooth((end - .1 - t) / .8)
         return min(18, wide - 22) * effects._smooth(jump) * back, 20 * math.sin(math.pi * jump), -14 * math.cos(math.pi * jump) * (0 < jump < 1), \
             "hug" if jump == 1 and t < end - .9 else ""
+    if pet == "squirrel":
+        if t < EAT + .3:
+            return 0, abs(math.sin(t * 9)) * 1.5 * env, 3 * math.sin(t * 4.5) * env, "juggle" if t > .2 else ""
+        return 0, 6 * math.sin(math.pi * ramp(t, 4.35, 4.8)), 0, "full" if t < end - .15 else ""
     return 0, 0, 0, ""
+
+
+def acorn(i, t):
+    """저글링하는 도토리 i의 자리 (옆으로, 위로). 아직 없거나 먹었으면 None"""
+    start, eat = .3 + i * .36, EAT + i * .3
+    if t < start or t > eat + .3:
+        return None
+    n, u = divmod((min(t, eat) - start) / 1.08, 1)
+    side = 1 if n % 2 == 0 else -1
+    dx, up = side * (-11 + 22 * u), 12 + 104 * u * (1 - u)
+    k = ramp(t, eat, eat + .3)                 # 마지막에는 입으로 쏙
+    return dx * (1 - k), up + (14 - up) * k + 14 * math.sin(math.pi * k)
 
 
 def trunk(room):
@@ -319,6 +353,12 @@ def scenery(p, pet, t, x, foot, c, d, back, room, wide):
             stamp(p, f"yarn{int(k * 8) % 2}", x + (reach + 16 * k) * d * c, foot - 8 * math.sin(math.pi * k) * c, c, d < 0)
             p.setOpacity(1)
         effects._drops(p, effects.SPLASH, t - 2.6, x + reach * d * c, foot - c, c, DUST, (236, 96, 128), foot)
+
+    elif pet == "squirrel" and not back:
+        for i in range(3):
+            at = acorn(i, t)
+            if at:
+                stamp(p, "acorn", x + at[0] * d * c, foot - at[1] * c, c, i % 2 == 1)
 
 
 def throw(p, pet, t, x, y, c, floor):

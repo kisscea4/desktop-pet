@@ -1,8 +1,8 @@
 # 바탕화면 동물 (desktop-pet)
 
-Windows 작업 표시줄 위를 돌아다니는 도트 동물입니다. 고래, 벌, 햄스터, 펭귄, 원숭이, 토끼, 고양이 중에서 고를 수 있습니다.
+Windows 작업 표시줄 위를 돌아다니는 도트 동물입니다. 고래, 벌, 햄스터, 펭귄, 원숭이, 토끼, 고양이, 다람쥐 중에서 고를 수 있습니다.
 
-*Pixel-art pets that live on your Windows taskbar: whale, bee, hamster, penguin, monkey, rabbit and cat. The UI is in Korean.*
+*Pixel-art pets that live on your Windows taskbar: whale, bee, hamster, penguin, monkey, rabbit, cat and squirrel. The UI is in Korean.*
 
 ![동물과 진화 단계](docs/pets.png)
 
@@ -47,6 +47,7 @@ Python 3.11 이상이 필요합니다.
 | 원숭이 | 나무에 올라 바나나 따기 |
 | 토끼 | 당근 뽑기 |
 | 고양이 | 실뭉치 잡기 |
+| 다람쥐 | 도토리 저글링 |
 
 - 가끔 스스로 재주를 부리고, 한참 놀면 잠깐 낮잠을 잡니다.
 - 함께 지낸 시간이 30분, 3시간, 10시간이 되면 진화합니다.
