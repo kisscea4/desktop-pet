@@ -11,6 +11,7 @@ import random
 import sys
 import time
 from ctypes import wintypes
+from datetime import datetime, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -24,6 +25,8 @@ import effects
 import pets
 import props
 import sprite
+from dialogs import DayDialog, NoteDialog
+from reminders import REST_MIN, TIMERS, Reminders
 
 SETTINGS = HERE / "settings.json"
 WIN_W, WIN_H = 280, 420              # 동물을 가운데 두고 위아래로 말풍선 자리를 둔 투명 창
@@ -39,7 +42,32 @@ EYE = {"work": "open", "ask": "open", "done": "happy", "error": "tired", "full":
 GROW_MIN = (30, 180, 600)            # 함께 지낸 시간(분)이 이만큼 되면 다음 단계로 진화
 AWAKE_FOR, NAP_FOR = (240, 480), (60, 150)     # 스스로 깨어 있는 시간과 낮잠 시간(초)
 PAT_SEC = 2.2
+ALERT_SEC = 8                        # 정각 같은 알림이 떠 있는 시간. 타이머와 메모는 누를 때까지 남는다
 HELLO = ("기분 좋아요!", "오늘도 힘내요!", "같이 놀아요!", "잠깐 쉬어 가요")
+
+
+def idle_sec():
+    """키보드와 마우스를 마지막으로 쓴 뒤 지난 시간(초)"""
+    class Info(ctypes.Structure):
+        _fields_ = [("size", wintypes.UINT), ("tick", wintypes.DWORD)]
+    info = Info(size=ctypes.sizeof(Info))
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return 0
+    return ((ctypes.windll.kernel32.GetTickCount() - info.tick) & 0xFFFFFFFF) / 1000
+
+
+def wrap(text, n=18):
+    """말풍선 폭에 맞게 줄을 나눈다. 되도록 띄어쓰기에서 나눈다."""
+    lines = [""]
+    for word in text.split():
+        while len(word) > n:
+            if lines[-1]:
+                lines.append("")
+            lines[-1], word = word[:n], word[n:]
+        if lines[-1] and len(lines[-1]) + 1 + len(word) > n:
+            lines.append("")
+        lines[-1] = f"{lines[-1]} {word}".strip()
+    return [x for x in lines if x]
 
 
 def read_settings(path):
@@ -109,6 +137,8 @@ class Pet(QWidget):
         self.dragging = False
         self.action, self.item, self.bubble_rect = "sleep", None, QRect()
         self.hello = HELLO[0]
+        self.reminders = Reminders(self.settings.get("alerts"))
+        self.alerts, self.alert_at, self.dialog = [], None, None      # 알릴 것들, 맨 앞 것이 뜬 시각, 열려 있는 입력 창
         self.cache = {}
         # 더블클릭(재주)과 구분하려고 한 번 클릭은 잠깐 기다렸다가 반응한다
         self.click = QTimer(self, interval=CLICK_WAIT_MS, singleShot=True, timeout=self.clicked)
@@ -259,12 +289,15 @@ class Pet(QWidget):
             self.action = "work"
         self.update_stage(now)
         self.on_tick(now, wall)
+        self.update_alert(now)
+        if self.alert_at is not None and self.action in ASLEEP:
+            self.action = "work"               # 말하는 동안에는 눈을 뜬다
         self.update_effects(now, wall)
         still = self.pet in props.STILL and now - self.jump_at < self.trick_sec()
         if self.fall is not None:
             if not self.press:
                 self.drop_down(dt, now)
-        elif not self.press and not self.click.isActive() and not self.busy() and not still and now - self.evolve_at > EVOLVE_SEC \
+        elif not self.press and not self.click.isActive() and not self.busy() and not still and self.alert_at is None and now - self.evolve_at > EVOLVE_SEC \
                 and now - self.fountain_at > effects.FOUNTAIN_SEC and now - self.pat_at > PAT_SEC:
             before = self.x
             self.swim(dt)
@@ -289,7 +322,7 @@ class Pet(QWidget):
     def update_effects(self, now, wall):
         """돌아다니는 동안 가끔 재주를 부린다."""
         if now > self.next_jump:
-            busy = (self.press or self.fall is not None or self.click.isActive() or self.busy() or now - self.evolve_at < EVOLVE_SEC + 3
+            busy = (self.press or self.alert_at is not None or self.fall is not None or self.click.isActive() or self.busy() or now - self.evolve_at < EVOLVE_SEC + 3
                     or now - self.fountain_at < effects.FOUNTAIN_SEC)
             if self.waves and self.action == "work" and not busy:
                 self.auto_trick(now)
@@ -298,7 +331,7 @@ class Pet(QWidget):
     def bob(self):
         """바닥에서 떠 있는 높이(px)"""
         t, c = time.monotonic(), self.scale
-        if self.action in ("ask", "done") or t - self.pat_at < 1:
+        if self.action in ("ask", "done") or t - self.pat_at < 1 or self.alert_at is not None and t - self.alert_at < ALERT_SEC:
             return abs(math.sin(t * 6)) * 12
         if self.pet == "whale":
             return 3 + math.sin(t * (1.2 if self.action != "work" else 2.4)) * 3
@@ -319,10 +352,108 @@ class Pet(QWidget):
 
     def every_second(self):
         self.check_visible()
+        if self.demo is None:
+            self.check_alerts(datetime.now(), idle_sec())
         if self.demo is None and self.isVisible():
             before, self.minutes = self.minutes, self.minutes + 1 / 60
             if int(before / 5) != int(self.minutes / 5):       # 5분마다 저장
                 self.save()
+
+    # ── 알림 ──
+    def check_alerts(self, now, idle=0):
+        found = self.reminders.check(now, self.isVisible(), idle)
+        if found:
+            self.alerts += found
+            self.save()
+
+    def update_alert(self, now):
+        """맨 앞 알림을 말풍선에 띄우고, 시간이 다 되면 재주를 부리며 넘어간다."""
+        if self.alert_at is None:
+            if self.alerts and not self.press and self.fall is None and not self.busy() and now - self.jump_at > self.trick_sec() \
+                    and now - self.evolve_at > EVOLVE_SEC + 3 and now - self.fountain_at > effects.FOUNTAIN_SEC:
+                self.alert_at = now
+        elif not self.alerts[0][1] and now - self.alert_at > ALERT_SEC:
+            self.dismiss()
+
+    def dismiss(self):
+        self.alerts, self.alert_at = self.alerts[1:], None
+        if not self.alerts:
+            self.jump(wake=False)
+
+    def quiet(self, hours=None, off=False):
+        if off:
+            self.reminders.data["quiet"] = 0
+        else:
+            self.reminders.quiet_for(datetime.now(), hours)
+            self.alerts, self.alert_at = [a for a in self.alerts if a[1]], None      # 이미 알린 타이머와 메모는 남긴다
+        self.save()
+
+    def toggle_alert(self, key):
+        self.reminders.data[key] = not self.reminders.data[key]
+        self.reminders.used = 0
+        self.save()
+
+    def ask(self, dialog, done):
+        """입력 창을 하나만 띄운다."""
+        if self.dialog:
+            self.dialog.close()
+        self.dialog = dialog
+        dialog.accepted.connect(lambda: (done(dialog.values()), self.save()))
+        dialog.finished.connect(lambda _: setattr(self, "dialog", None) if self.dialog is dialog else None)
+        dialog.show()
+
+    def ask_day(self):
+        self.ask(DayDialog(self.reminders.data), self.reminders.data.update)
+
+    def ask_note(self):
+        soon = datetime.now() + timedelta(minutes=30)
+        self.ask(NoteDialog(f"{soon:%H:%M}"), lambda v: self.reminders.add_note(datetime.now(), *v))
+
+    def start_timer(self, minutes):
+        self.reminders.start_timer(datetime.now(), minutes)
+        self.save()
+
+    def drop_reminder(self, note=None):
+        if note is None:
+            self.reminders.data["timer"] = None
+        elif note in self.reminders.data["notes"]:
+            self.reminders.data["notes"].remove(note)
+        self.save()
+
+    def alert_menu(self, m):
+        d, now = self.reminders.data, datetime.now()
+        sub = m.addMenu("알림")
+        for key, label in (("hourly", "정각 알림 (평일 9~18시)"), ("lunch", f"점심 알림 ({d['lunch_at']})"),
+                           ("leave", f"퇴근 알림 ({d['leave_at']})"), ("rest", f"쉬는 시간 알림 ({REST_MIN}분마다)")):
+            a = sub.addAction(label, lambda k=key: self.toggle_alert(k))
+            a.setCheckable(True)
+            a.setChecked(d[key])
+        sub.addAction("점심·퇴근 시간 입력…", self.ask_day)
+        sub.addSeparator()
+        timer = sub.addMenu("타이머")
+        for n in TIMERS:
+            timer.addAction(f"{n}분", lambda v=n: self.start_timer(v))
+        if d["timer"]:
+            left = max(1, math.ceil((d["timer"]["end"] - now.timestamp()) / 60))
+            timer.setTitle(f"타이머 ({left}분 남음)")
+            timer.addSeparator()
+            timer.addAction("타이머 끄기", lambda: self.drop_reminder())
+        notes = sub.addMenu(f"메모 알림 ({len(d['notes'])}개)" if d["notes"] else "메모 알림")
+        notes.addAction("새 메모…", self.ask_note)
+        if d["notes"]:
+            notes.addSeparator()
+            for n in d["notes"]:
+                when = datetime.fromtimestamp(n["at"])
+                day = "" if when.date() == now.date() else "내일 " if when.date() == now.date() + timedelta(days=1) else f"{when:%m/%d} "
+                notes.addAction(f"지우기: {day}{when:%H:%M} {n['text']}".replace("&", "&&"), lambda v=n: self.drop_reminder(v))
+        quiet = m.addMenu("조용히 하기")
+        if self.reminders.is_quiet(now):
+            end = datetime.fromtimestamp(d["quiet"])
+            quiet.setTitle(f"조용히 하는 중 ({'오늘 하루' if end.date() > now.date() and end.hour == end.minute == 0 else f'{end:%H:%M}까지'})")
+            quiet.addAction("다시 알림 받기", lambda: self.quiet(off=True))
+            quiet.addSeparator()
+        quiet.addAction("1시간", lambda: self.quiet(1))
+        quiet.addAction("오늘 하루", lambda: self.quiet())
 
     # ── 그리기 ──
     def frame(self):
@@ -367,6 +498,9 @@ class Pet(QWidget):
             return [f"{pets.PETS[self.pet][0]}의 몸이 빛나요…"]
         if time.monotonic() - self.fountain_at < effects.FOUNTAIN_SEC - .8:
             return []                          # 뿌리는 것과 겹치지 않게 다 뿌리고 나서 말한다
+        if self.alert_at is not None:
+            text, stay = self.alerts[0]
+            return wrap(text) + (["누르면 닫혀요"] if stay else [])
         return [x for x in self.bubble_text() if x]
 
     def paintEvent(self, _):
@@ -476,6 +610,8 @@ class Pet(QWidget):
         if self.dragging:
             self.dragging, self.target = False, None
             self.drop()
+        elif self.alert_at is not None:
+            self.dismiss()
         elif self.click_bubble(start):
             pass
         elif self.busy():
@@ -492,10 +628,11 @@ class Pet(QWidget):
         """자는 동물을 깨운다. 이미 깨어 있으면 이 시간까지는 자지 않는다."""
         self.awake_until, self.target = time.monotonic() + AWAKE_SEC, None
 
-    def jump(self):
+    def jump(self, wake=True):
         """지금 점프. 자고 있으면 깨우고, 자동 점프를 꺼 두었어도 한다. 점프나 진화 중이면 그대로 둔다."""
         now = time.monotonic()
-        self.wake()
+        if wake:
+            self.wake()
         self.click.stop()
         self.close_popup()
         if self.fall is not None or now - self.jump_at < self.trick_sec() or now - self.evolve_at < EVOLVE_SEC:
@@ -548,9 +685,11 @@ class Pet(QWidget):
         a = m.addAction("가끔 자동으로 재주 부리기", lambda: self.choose("waves", not self.waves))
         a.setCheckable(True)
         a.setChecked(self.waves)
+        self.alert_menu(m)
+        m.addSeparator()
         _, _, _, trick, burst = pets.PETS[self.pet]
         m.addAction(f"지금 {burst}", lambda: setattr(self, "fountain_at", time.monotonic()))
-        m.addAction(f"지금 {trick} (더블클릭)", self.jump)
+        m.addAction(f"지금 {trick} (더블클릭)", lambda: self.jump())
         m.addSeparator()
         m.addAction("1시간 숨기기", self.snooze)
         m.addAction("종료", QApplication.quit)
@@ -575,7 +714,8 @@ class Pet(QWidget):
     def save(self):
         if self.demo is None:
             self.settings_file.write_text(json.dumps({"pet": self.pet, "scale": self.scale, "roam": self.roam, "waves": self.waves,
-                                                      "theme": self.theme, "stage": self.fixed_stage, "minutes": round(self.minutes, 1)}), "utf-8")
+                                                      "theme": self.theme, "stage": self.fixed_stage, "minutes": round(self.minutes, 1), "alerts": self.reminders.data},
+                                                     ensure_ascii=False), "utf-8")
 
 
 def main():
