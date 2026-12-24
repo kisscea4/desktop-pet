@@ -1,6 +1,10 @@
 """고래 말고 다른 동물들의 도트 그림. 모두 고래와 같은 크기(40x36칸)이고 오른쪽을 본다. stage: 0~3"""
 from PIL import Image
 
+try:
+    import traced                              # 사용자가 준 그림에서 딴 동물들. 공유용 폴더에는 없다
+except ImportError:
+    traced = None
 import look
 import run
 import walk
@@ -309,6 +313,22 @@ COLORS = {
 FLUFF = (136, 150, 172), (170, 184, 204)       # 아기 펭귄의 솜털
 
 
+if traced:                                     # 그림 그대로가 첫 색이고, 예전 첫 색은 고를 수 있게 남긴다
+    COLORS["rabbit"] = {"white": ("원본", (212, 144, 82), (232, 180, 130), (164, 98, 60)), "snow": COLORS["rabbit"]["white"], **{k: v for k, v in COLORS["rabbit"].items() if k != "white"}}
+    COLORS["penguin"] = {"navy": ("원본", (46, 46, 64), (98, 94, 130), (34, 34, 48)), "deep": COLORS["penguin"]["navy"], **{k: v for k, v in COLORS["penguin"].items() if k != "navy"}}
+    COLORS["squirrel"] = {"brown": ("원본", (142, 118, 108), (176, 150, 138), (98, 80, 76)), "chestnut": COLORS["squirrel"]["brown"], **{k: v for k, v in COLORS["squirrel"].items() if k != "brown"}}
+    PETS["rabbit"] = PETS["rabbit"][:3] + ("달나라 여행",) + PETS["rabbit"][4:]
+    PETS["penguin"] = PETS["penguin"][:3] + ("눈 언덕 미끄럼",) + PETS["penguin"][4:]
+    PETS["cat"] = PETS["cat"][:3] + ("담장 산책",) + PETS["cat"][4:]
+    PETS["squirrel"] = PETS["squirrel"][:3] + ("하늘다람쥐 활공",) + PETS["squirrel"][4:]
+    for _pet in ("cat", "hamster"):
+        COLORS[_pet]["cheese"] = ("원본",) + COLORS[_pet]["cheese"][1:]
+
+
+def is_traced(pet):
+    return bool(traced) and pet in traced.SPRITES
+
+
 def first_color(pet):
     return next(iter(COLORS[pet]))
 
@@ -334,6 +354,8 @@ def tint(im, pet, color):
 
 def draw(pet, t=0, eye="open", stage=0, white=False, pose="", color=None):
     """완성된 한 장면. pose: ""|climb|hold|dig|rest|crouch|hug|juggle|full|walk(옆모습)|look(정면)|run(이쪽으로 뛰어오기. 네발 동물은 이것만 그림이 더 크다), white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
+    if is_traced(pet):
+        return traced.draw(pet, pose if pose in ("walk", "stand", "run") or pose == "glide" and pet == "squirrel" or pose == "leap" and pet == "cat" else "front", t, eye, white, COLORS[pet][color][1:] if color in COLORS[pet] and color != first_color(pet) else None, stage)
     if pose == "run" and pet in run.RUNNERS:
         table = dict(zip(COLORS[pet][first_color(pet)][1:], COLORS[pet].get(color, COLORS[pet][first_color(pet)])[1:]))
         return run.draw(pet, tint(PETS[pet][1](stage, 0, eye, pose), pet, color), stage, t, lambda c: table.get(c, c))

@@ -36,6 +36,7 @@ from reminders import REST_MIN, TIMERS, Reminders
 SETTINGS = HERE / "settings.json"
 WIN_W, WIN_H = 500, 420              # 동물을 가운데 두고 위아래로 말풍선 자리를 둔 투명 창
 EVOLVE_SEC = 3
+LEAP_CELLS, GROUND = 36, .11          # 껑충 뛰는 토끼: 한 번에 가는 칸, 그중 바닥에 있는 몫
 JUMP_EVERY = (40, 100)               # 돌아다니는 동안 자동 재주 사이의 간격(초)
 LOOK_EVERY, LOOK_FOR = (5, 12), (2.2, 4)       # 걷다가 멈춰서 쳐다보기까지의 간격과 쳐다보는 시간(초)
 TURN_SEC = .22                       # 돌아설 때 정면을 보이는 시간
@@ -141,6 +142,7 @@ class Pet(QWidget):
         self.fountain_at = self.jump_at = self.pat_at = self.moved_at = -99
         self.next_jump = time.monotonic() + random.uniform(15, 40)
         self.look_at, self.look_end, self.next_look = -99, -99, time.monotonic() + random.uniform(*LOOK_EVERY)
+        self.trick_from = -99, 0               # 담장 산책을 시작한 시각과 자리
         self.walked = 0                        # 옆모습으로 걸은 거리(칸). 발걸음 장면을 정한다
         self.gait, self.turn_at = 0, -99       # 걷는 힘 0~1(서서히 출발하고 멈춘다), 돌아선 시각
         self.come_at = self.pounce_at = self.say_at = -99      # 멀리서 뛰어오기 시작한 시각, 폴짝 뛴 시각, 말을 꺼낸 시각
@@ -295,11 +297,18 @@ class Pet(QWidget):
         """걷는 동물은 고래보다 느긋하다. 토끼는 웅크릴 때 느리고 뛰는 동안 빠르다."""
         if self.pet not in walk.SIDE:
             return 1
-        return walk.PACE.get(self.pet, walk.SLOW) * (1 if self.pet != "rabbit" else .5 if self.hop() < .18 else 1.25)
+        return walk.PACE.get(self.pet, walk.SLOW) * (1 if self.pet != "rabbit" else .5 if self.hop() < .18 else 1.25) if self.pet != "rabbit" or not props.MOONER \
+            else (.17 if self.hop() < GROUND else 1.7) * self.scale ** .7      # 껑충: 바닥에서 잠깐 웅크렸다가 휙 난다
 
     def hop(self):
         """토끼가 이번 뜀에서 어디쯤인가(0~1). 다른 동물은 늘 0"""
-        return self.walked / walk.HOP % 1 if self.pet == "rabbit" else 0
+        return self.walked / (LEAP_CELLS if props.MOONER else walk.HOP) % 1 if self.pet == "rabbit" else 0
+
+    def aloft(self):
+        """껑충 뛰는 토끼가 공중에서 어디쯤인가(0~1). 바닥에 있거나 멈췄으면 0"""
+        if self.pet != "rabbit" or not props.MOONER or time.monotonic() - self.moved_at >= .15:
+            return 0
+        return max(0, self.hop() - GROUND) / (1 - GROUND)
 
     # ── 놀기 ──
     def coming(self, now):
@@ -429,6 +438,14 @@ class Pet(QWidget):
         if self.fall is not None:
             if not self.press:
                 self.drop_down(dt, now)
+        elif still and self.pet == "squirrel" and props.GLIDER:
+            self.travel(now - self.jump_at, props.flown, props.FLY)
+        elif still and self.pet == "penguin" and props.SLIDER:
+            self.travel(now - self.jump_at, props.skidded, props.SKID)
+        elif still and self.pet == "rabbit" and props.MOONER:
+            self.travel(now - self.jump_at, props.flew, props.FLIGHT)
+        elif still and self.pet == "cat" and props.CLIMBER:
+            self.travel(now - self.jump_at, props.climbed, props.WALK_ON)
         elif not self.press and not self.click.isActive() and not self.busy() and not still and not self.coming(now) and self.alert_at is None and now - self.evolve_at > EVOLVE_SEC \
                 and now - self.fountain_at > effects.FOUNTAIN_SEC and now - self.pat_at > PAT_SEC:
             before, facing = self.x, self.dir
@@ -443,6 +460,19 @@ class Pet(QWidget):
             self.gait = 0
         self.place()
         self.update()
+
+    def travel(self, t, gone, path):
+        """담이나 나무는 제자리에 있고 창이 동물을 따라간다. gone(t): 나아간 칸 수. 시작할 때 앞이 모자라면 돌아선다."""
+        px = gone(t) * self.scale
+        if self.trick_from[0] != self.jump_at:
+            area, far = self.screen(), path[-1][1] * self.scale
+            left, right = area.left(), area.right() + 1 - self.size_px()[0]
+            if (right - self.x if self.dir > 0 else self.x - left) < far < right - left:
+                self.dir = -self.dir
+            self.trick_from = self.jump_at, self.x - self.dir * px
+        if not self.press:
+            self.x = self.trick_from[1] + self.dir * px
+        self.gait = 0
 
     def wander(self, dt, now, facing):
         """혼자 돌아다니다가 가끔 멈춰서 쳐다본다."""
@@ -487,7 +517,7 @@ class Pet(QWidget):
         if self.pet == "bee":
             return 8 * c if self.action == "sleep" else 0 if self.action in ASLEEP else (5 + 2 * math.sin(t * 3)) * c
         if t - self.moved_at < .15:            # 토끼는 깡충깡충. 나머지는 걷는 그림 안에서 몸이 오르내린다
-            return math.sin(math.pi * self.hop()) * 6 * c
+            return 60 * self.aloft() * (1 - self.aloft()) * c if props.MOONER else math.sin(math.pi * self.hop()) * 6 * c
         return 0
 
     def place(self):
@@ -648,13 +678,43 @@ class Pet(QWidget):
             if self.coming(t) and not white:
                 since = t - self.come_at
                 pose, step = ("run", int((since - run.AWAY) * 18) % run.FRAMES) if run.AWAY <= since < run.ARRIVE else ("look", step if self.pet == "bee" else 0)
+            if pets.is_traced(self.pet):                             # 따온 그림에는 옆모습과 정면만 있다
+                own = pets.traced.SPRITES[self.pet]
+                if pose == "walk" and not jump < self.trick_sec():
+                    step = int(self.walked / own["step"]) % len(own["walk"]) if own["step"] else (self.hop() >= GROUND) + (self.hop() >= .36) + (self.hop() >= .74)
+                elif pose != "run":                                  # 펭귄은 옆으로 미끄러지는 재주도 옆모습으로 한다
+                    trick = jump < self.trick_sec()
+                    side = self.pet == "penguin" if trick else a == "work" and not front and not self.coming(t)
+                    glides = trick and self.pet == "squirrel"
+                    eye = "open" if glides else eye
+                    if trick and pose[-1:].isdigit():                # 뛰는 자세는 몇 번째 장면인지 함께 온다
+                        pose, step, eye = pose[:-1], int(pose[-1]), "open"
+                    elif trick and self.pet == "rabbit" and props.MOONER:
+                        eye, step = "happy" if pose == "front" else "open", 0
+                    elif trick and self.pet == "cat":                  # 담 위에서 걷다가 앉아서 웃으며 본다
+                        eye = eye if pose == "front" else "open"
+                        step = int(props.climbed(jump) / own["step"]) % len(own["walk"]) if pose == "walk" else 0
+                    elif trick and self.pet == "hamster":            # 바퀴 안에서 옆으로 달린다. 바퀴가 빨라지면 발도 빨라진다
+                        eye = "closed" if props.WHIRL < jump < props.CALM else "happy" if pose == "front" else "open"
+                        step = int(props.turned(jump) * props.RIM / max(.5, own["step"])) % len(own["walk"]) if pose == "walk" else 0
+                    elif trick and self.pet == "penguin":            # 바둥거리고, 어질어질하고, 일어나 멋쩍게 웃는다
+                        eye = "closed" if props.FALL + .15 < jump < props.RISE else "happy" if pose == "front" else "open"
+                        step = int(jump * (22 if jump > props.WOBBLE else 13)) % 8 if pose == "walk" else 0
+                    else:
+                        pose, step = pose if glides else "stand" if side else "front", int(jump * 12) % 8 if glides else 0
+                        step = step if pose == "walk" else 0
             args = self.pet, step, eye, stage, white, "rest" if asleep else pose, self.color
-        key = args + (self.dir < 0,)
+        traced = pets.is_traced(self.pet)
+        big = max(2, math.ceil(self.scale * self.devicePixelRatioF())) if traced else 1
+        key = args + (big, self.dir < 0)
         if key not in self.cache:
             if len(self.cache) > 300:
                 self.cache.clear()
             im = sprite.draw(*args) if self.pet == "whale" else pets.draw(*args)
+            if big > 1:                        # 1.25배처럼 어중간한 크기에서도 칸이 고르게 보이도록 키워 두고 줄여 그린다
+                im = pets.traced.scaled(im, self.pet, args[5], big)
             img = QImage(im.tobytes(), im.width, im.height, im.width * 4, QImage.Format.Format_RGBA8888).copy()
+            img.setDevicePixelRatio(big)
             self.cache[key] = img.flipped(Qt.Orientation.Horizontal) if key[-1] else img
         return self.cache[key]
 
@@ -680,7 +740,9 @@ class Pet(QWidget):
         p = QPainter(self)
         w, h = self.size_px()
         frame = self.frame()
-        fw, fh = frame.width() * self.scale, frame.height() * self.scale
+        fine = frame.devicePixelRatio()
+        fw, fh = frame.width() * self.scale / fine, frame.height() * self.scale / fine
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, fine > 1)
         left = self.x - self.pos().x()
         rest = self.y0 - self.pos().y()
         top = rest - self.bob()
@@ -727,6 +789,10 @@ class Pet(QWidget):
             top, tilt = rest, max(-12, min(28, self.fall / 40))                  # 빠를수록 머리가 아래로
         elif now < self.look_end and not jumping and self.action == "work":      # 쳐다보며 고개를 갸웃한다
             tilt = 7 * effects._smooth((now - self.look_at - .7) / .3) * effects._smooth((self.look_end - .3 - now) / .3)
+        elif self.pet == "rabbit" and props.MOONER and now - self.moved_at < .1 and not jumping:      # 껑충: 박찰 때 들리고 내릴 때 숙인다
+            k = self.aloft()
+            tilt = -19 * math.cos(math.pi * k) * props.ramp(k, 0, .12) * (1 - .6 * props.ramp(k, .85, 1))
+            squash = 1 - .1 * math.sin(math.pi * min(1, self.hop() / GROUND))
         elif self.pet == "penguin" and now - self.moved_at < .1 and not jumping:  # 뒤뚱뒤뚱
             tilt = 5 * math.sin(2 * math.pi * self.walked / walk.FRAMES) * self.gait
         fw, fh = fw * zoom, fh * zoom
@@ -734,6 +800,7 @@ class Pet(QWidget):
         p.rotate(tilt * self.dir)
         p.drawImage(QRectF(-fw / 2, -fh * squash / 2, fw, fh * squash), frame)
         p.restore()
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         if jumping and not whale:
             props.scenery(p, self.pet, jump, mid, foot, c, self.dir, False, room, wide)
         elif jumping:
