@@ -9,15 +9,15 @@ import time
 import unicodedata
 from datetime import datetime
 
-from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF, QRegion
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, Signal, QTimer
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QPolygonF, QRegion
+from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
 import pets
 import props
 import sprite
 from dialogs import RoomDialog, SendDialog
-from relay import INVITE, NAME_MAX, TEXT_MAX, Web
+from relay import INVITE, NAME_MAX, TEXT_MAX, Web, pick
 
 SPEED = 240                          # 배달할 때의 빠르기(px/초)
 WAIT_SEC = None                      # 답장을 기다리며 나가 있는 시간(없으면 전달소가 정한 만큼). 지나면 돌아오고, 늦은 답장은 상대 동물이 가져온다
@@ -72,7 +72,8 @@ class Link(QObject):
                 out, self.out = self.out, []
             try:
                 acks = self.acks
-                answer = self.relay.post(self.room, dict(self.who(), out=out, ack=acks))
+                who = self.who()
+                answer = dict(self.relay.post(self.room, dict(who, out=out, ack=acks)), name=who["name"])
                 if answer["ok"]:
                     new = [m for m in answer["in"] if m["mid"] + m["kind"] not in self.seen]
                     self.acks = [m["mid"] + m["kind"] for m in answer["in"]]
@@ -116,6 +117,21 @@ def letter(p, x, y, c, tilt):
     p.restore()
 
 
+def dot(live):
+    """메뉴의 접속 표시: 초록 점은 접속 중, 빈 회색 점은 꺼짐"""
+    pix = QPixmap(32, 32)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen if live else QPen(QColor("#9aa0a6"), 3))
+    p.setBrush(QColor("#22b455") if live else Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QRectF(7, 7, 18, 18))
+    p.end()
+    icon = QIcon(pix)
+    icon.addPixmap(pix, QIcon.Mode.Disabled)   # 누를 수 없는 줄이어도 색을 그대로 둔다
+    return icon
+
+
 def courier_class():
     """pet.py가 이 파일을 부르므로 Pet은 나중에 가져온다."""
     import sys
@@ -136,6 +152,7 @@ def courier_class():
             self.goal, self.arrived, self.carry = None, None, True
             self.title, self.lines, self.buttons, self.pressed = "", [], [], None     # 말풍선과 그 안의 단추 [(글자, 할 일)]
             self.hits, self.waiting, self.box = [], False, QRect()
+            self.typing = False                # 답장을 쓰는 동안은 입력 말풍선이 대신 뜬다
             self.y0 = self.floor(self.area)
 
         def screen(self):
@@ -221,8 +238,9 @@ def courier_class():
             colors = sprite.THEMES[self.theme][1]
             style = props.bubble_style(self.pet, colors, self.color)
             font, bold, small = QFont("Malgun Gothic", 9), QFont("Malgun Gothic", 10, QFont.Weight.Bold), QFont("Malgun Gothic", 8)
-            if not self.lines:
-                if self.name:                  # 누구의 동물인지 머리 위에 이름표를 단다
+            if not self.lines or self.typing:
+                self.hits = []
+                if self.name and not self.typing:                  # 누구의 동물인지 머리 위에 이름표를 단다
                     p.setFont(font)
                     n = p.fontMetrics().horizontalAdvance(self.name) + 16
                     r = QRectF(mid - n / 2, top - 22, n, 19)
@@ -293,6 +311,81 @@ def courier_class():
 MOUTH = {"whale": (.47, .64), "bee": (.42, .55), "monkey": (.30, .5)}         # 편지를 무는 자리(그림 폭·높이에 견준 값)
 
 
+class Said(str):
+    """내 동물이 받아 온 답장. 말풍선을 누르면 to(답할 쪽지)에게 이어서 답한다."""
+    to = None
+
+
+class ReplyBubble(QDialog):
+    """동물 머리 위 말풍선 안에서 바로 쓰는 답장. at()은 (말풍선 꼬리의 x, 동물 머리의 y, 화면)"""
+    PAD, TAIL = 14, 16
+
+    def __init__(self, title, text, style, at):
+        super().__init__(None, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowTitle(title)
+        self.look, self.at, self.tail = style, at, 0
+        rgb = lambda c: "rgb(%d,%d,%d)" % tuple(c[:3])
+        fill, edge, trim, ink, _ = style
+        self.setStyleSheet(f"* {{font-family:'Malgun Gothic'; font-size:9pt; color:{rgb(ink)};}}"
+                           f"QLineEdit {{background:white; border:1px solid {rgb(edge)}; border-radius:6px; padding:4px 6px;}}"
+                           f"QPushButton {{background:{rgb(trim)}; border:1px solid {rgb(edge)}; border-radius:7px; padding:3px 10px;}}"
+                           f"QPushButton:pressed {{background:{rgb(edge)}; color:white;}} QPushButton:disabled {{background:transparent;}}")
+        box, row = QVBoxLayout(self), QHBoxLayout()
+        box.setContentsMargins(self.PAD + 4, self.PAD, self.PAD + 6, self.PAD + self.TAIL)
+        box.setSpacing(6)
+        for line, css in ((title, "font-size:8pt;"), (text, "font-size:10pt; font-weight:bold;")):
+            label = QLabel(line)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+            label.setStyleSheet(css)
+            box.addWidget(label)
+        self.text = QLineEdit()
+        self.text.setMaxLength(TEXT_MAX)
+        self.text.setPlaceholderText("답장 쓰고 Enter")
+        self.text.setFixedWidth(230)
+        box.addWidget(self.text)
+        self.ok, no = QPushButton("보내기"), QPushButton("닫기")
+        self.ok.setEnabled(False)
+        self.ok.setDefault(True)
+        no.setAutoDefault(False)
+        self.text.textChanged.connect(lambda s: self.ok.setEnabled(bool(s.strip())))
+        self.ok.clicked.connect(self.accept)
+        no.clicked.connect(self.reject)
+        for b in (self.ok, no):
+            row.addWidget(b)
+        row.addStretch()
+        box.addLayout(row)
+        self.follow = QTimer(self, interval=40, timeout=self.place)
+
+    def values(self):
+        return self.text.text().strip()
+
+    def place(self):
+        x, y, area = self.at()
+        left = round(max(area.left() + 4, min(area.right() - self.width() - 4, x - self.width() / 2)))
+        self.tail = x - left
+        self.move(left, round(max(area.top() + 4, y - self.height())))
+        self.update()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.adjustSize()
+        self.place()
+        self.follow.start()
+        self.raise_()
+        self.activateWindow()
+        self.text.setFocus()
+
+    def hideEvent(self, e):
+        self.follow.stop()
+        super().hideEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        props.bubble(p, 6, 6, self.width() - 18, self.height() - 8 - self.TAIL, self.tail, False, self.look)
+
+
 class Post(QObject):
     """이 펫의 우체국: 방에 들어가고, 보내고, 온 쪽지를 차례로 맞는다."""
 
@@ -306,6 +399,7 @@ class Post(QObject):
         pet.settings["note"] = self.data
         self.down = 0                          # 잇달아 연결하지 못한 횟수
         self.last = None                       # 지난번 연결의 스레드
+        self.renamed = None                    # 닉네임을 바꾸는 중이면 앞의 이름
         self.joining = False                   # 방금 들어가기를 눌렀는가
         self.look = self.my_look()
         if self.data["name"] and self.data["room"] and (not isinstance(relay, Web) or INVITE.match(self.data["room"])):
@@ -317,9 +411,9 @@ class Post(QObject):
         return {"pet": p.pet, "color": p.color, "stage": p.stage}
 
     def join(self):
-        me = {"id": self.data["id"], "name": self.data["name"]}
+        self.renamed = None
         self.people, self.ready, self.down = [], False, 0
-        self.link = Link(self.relay, self.data["room"], lambda: dict(me, look=self.look), self.last)
+        self.link = Link(self.relay, self.data["room"], lambda: {"id": self.data["id"], "name": self.data["name"], "look": self.look}, self.last)
         self.last = self.link.thread
         self.link.got.connect(self.got)
         self.link.failed.connect(self.failed)
@@ -339,12 +433,27 @@ class Post(QObject):
     def ask_room(self, why=""):
         number = self.data.get("number") or (INVITE.match(self.data["room"]) or [None] * 3)[2]
         make = (lambda: f"{new_code()}@{number}") if number else None if isinstance(self.relay, Web) else new_code
-        self.pet.ask(RoomDialog(self.data["name"], self.data["room"], make, why), self.enter)
+        room = self.data["room"] or pick(QApplication.clipboard().text())     # 초대문을 복사해 두었으면 채워 준다. 이때 말고는 보지 않는다
+        self.pet.ask(RoomDialog(self.data["name"], room, make, why, pick), self.enter)
+
+    def invite(self):
+        """초대문을 복사한다. 받은 사람은 이 글을 복사한 채 메뉴만 누르면 된다."""
+        QApplication.clipboard().setText("바탕화면 동물 쪽지 방에 초대합니다.\n1. 이 메시지를 전체 복사하세요.\n2. 내 동물을 오른쪽 클릭하고 '쪽지 방에 들어가기'를 누르세요.\n"
+                                         f"3. 닉네임만 쓰고 '들어가기'를 누르세요.\n\n초대 코드: {self.data['room']}\n")
+        self.pet.tell("초대문을 복사했어요. 동료에게 붙여 넣어 보내세요")
 
     def enter(self, v):
+        v = v[0], pick(v[1]) or v[1]
         if isinstance(self.relay, Web) and not INVITE.match(clean(v[1], 150)):
             self.data["name"] = clean(v[0], NAME_MAX)
-            self.ask_room("초대 코드가 완전하지 않아요. 받은 코드를 전부 복사해 붙여 넣어 주세요.")
+            self.ask_room("초대 코드가 완전하지 않아요. 받은 메시지를 전부 복사해 붙여 넣어 주세요.")
+            return
+        if self.link and clean(v[1], 150) == self.data["room"]:      # 이름만 바꿀 때는 방에 그대로 있는다
+            name = clean(v[0], NAME_MAX)
+            if name != self.data["name"]:
+                self.renamed = self.renamed or self.data["name"]     # 이미 있는 이름이면 되돌린다
+                self.data["name"] = name
+                self.link.bell.set()
             return
         self.leave()
         self.data["name"], self.data["room"] = clean(v[0], NAME_MAX), clean(v[1], 150)
@@ -366,10 +475,18 @@ class Post(QObject):
         if self.sender() is not self.link and self.sender() is not None:
             return
         self.down = 0
+        if not answer["ok"] and answer["why"] == "name" and self.renamed:
+            self.data["name"], self.renamed = self.renamed, None
+            self.link.bell.set()
+            self.ask_room("이미 있는 닉네임이에요. 다른 이름을 써 주세요.")
+            return
         if not answer["ok"]:
             self.leave()
             self.ask_room("이미 있는 닉네임이에요. 다른 이름을 써 주세요." if answer["why"] == "name" else "방이 가득 찼어요 (10명까지).")
             return
+        if self.renamed and answer.get("name") == self.data["name"]:
+            self.renamed = None
+            self.pet.tell(f"닉네임을 {self.data['name']}(으)로 바꿨어요")
         self.look = self.my_look()
         on = {p["id"]: p["name"] for p in self.people if p["on"]}
         for p in answer["people"]:
@@ -401,11 +518,10 @@ class Post(QObject):
         a = m.addAction("쪽지 배달 중…" if self.trip else "쪽지 보내기…" if on else "쪽지 보내기 (지금 아무도 없어요)", self.ask_send)
         a.setEnabled(bool(on) and not self.trip and self.guest is None)
         sub = m.addMenu(safe(f"쪽지 방 ({'연결이 끊겼어요' if self.down >= 3 else f'{len(on) + 1}명'})"))
-        sub.addAction(safe(f"● {self.data['name']} (나)")).setEnabled(False)
-        for p in sorted(self.people, key=lambda p: not p["on"]):
-            sub.addAction(safe(f"{'●' if p['on'] else '○'} {self.label(p)}")).setEnabled(False)
+        for text, live in [(f"{self.data['name']} (나)", True)] + [(self.label(p) + ("" if p["on"] else " - 꺼짐"), p["on"]) for p in sorted(self.people, key=lambda p: not p["on"])]:
+            sub.addAction(dot(live), safe(text)).setEnabled(False)
         sub.addSeparator()
-        sub.addAction(safe(f"초대 코드 복사: {self.data['room'].split('@')[0]}"), lambda: QApplication.clipboard().setText(self.data["room"]))
+        sub.addAction("초대하기 (초대문 복사)", self.invite)
         sub.addAction("닉네임·방 바꾸기…", self.ask_room)
         sub.addAction("방에서 나가기", self.quit_room)
         m.addSeparator()
@@ -472,7 +588,14 @@ class Post(QObject):
         t["courier"].gone()
         pet.away, pet.last = False, time.monotonic()
         pet.check_visible()
-        said = [f"{n}: {x}" for n, x in t["replies"]]
+        if len(t["sent"]) == 1 and t["replies"]:
+            m = t["replies"][0]
+            said = Said(f"{m['name']}: {m['text']}")
+            said.to = m
+            pet.tell(said, True)
+            self.next()
+            return
+        said = [f"{m['name']}: {m['text']}" for m in t["replies"]]
         if t["missed"]:
             said.append(f"{', '.join(t['missed'])}님은 지금 없어요")
         if said:
@@ -492,7 +615,7 @@ class Post(QObject):
             else:
                 self.pet.tell(f"{name or '상대'}님에게 쪽지를 전하지 못했어요")
         elif kind == "reply" and mine and m.get("re") in t["sent"]:
-            t["replies"].append((name, clean(m["text"], TEXT_MAX)))
+            t["replies"].append(dict(m, name=name or "상대", text=clean(m["text"], TEXT_MAX)))
         elif kind in ("note", "reply"):
             self.queue.append(dict(m, name=name or "누군가", text=clean(m["text"], TEXT_MAX), look=look_of(m.get("look"))))
         self.check_trip()
@@ -541,24 +664,44 @@ class Post(QObject):
         g["until"] = time.monotonic() + STAND_SEC
         c.dir = 1 if self.pet.x > c.x else -1
         if m["kind"] == "reply":
-            c.say_note(f"{m['name']}님의 답장", m["text"], [("확인", self.see_off)])
+            c.say_note(f"{m['name']}님의 답장", m["text"], [("답장…", self.ask_answer), ("확인", self.see_off)])
         else:
             c.say_note(f"{m['name']}님이 보낸 쪽지", m["text"], [(q, lambda q=q: self.answer(q)) for q in QUICK] + [("답장…", self.ask_answer), ("확인", self.see_off)])
 
+    def reply(self, m, text):
+        """쪽지나 답장 m에 답한다. 보냈으면 True"""
+        text = clean(text, TEXT_MAX)
+        if not self.link or not text:
+            return False
+        self.link.send({"mid": secrets.token_hex(6), "to": m["from"], "kind": "reply", "re": m["mid"], "text": text})
+        self.pet.pat_at = time.monotonic()
+        self.pet.hello = "답장 보냈어요!"
+        return True
+
     def answer(self, text):
-        g, text = self.guest, clean(text, TEXT_MAX)
-        if g and self.link and text:
-            m = g["msg"]
-            self.link.send({"mid": secrets.token_hex(6), "to": m["from"], "kind": "reply", "re": m["mid"], "text": text})
-            self.pet.pat_at = time.monotonic()
-            self.pet.hello = "답장 보냈어요!"
+        if self.guest and self.reply(self.guest["msg"], text):
             self.see_off(True)
 
     def ask_answer(self):
         g = self.guest
         if g:
-            m = g["msg"]
-            self.pet.ask(SendDialog([(m["from"], m["name"])], f"{m['name']}님에게 답장"), lambda v: self.answer(v[1]))
+            c = g["courier"]
+            c.typing = True
+            d = self.write(g["msg"], c, self.answer)
+            d.finished.connect(lambda _: setattr(c, "typing", False))
+
+    def write(self, m, who, done):
+        """who(동물) 머리 위에 답장 말풍선을 띄운다."""
+        style = props.bubble_style(who.pet, sprite.THEMES[who.theme][1], who.color)
+        d = ReplyBubble(f"{m['name']}님에게 답장", m["text"], style, lambda: (who.x + who.size_px()[0] / 2, who.y0 - 2, who.screen()))
+        self.pet.ask(d, done)
+        return d
+
+    def answer_said(self, said):
+        """내 동물이 받아 온 답장에 이어서 답한다. 쓰는 동안 내 동물은 제자리에 있는다."""
+        self.pet.hosting = True
+        d = self.write(said.to, self.pet, lambda text: self.reply(said.to, text))
+        d.finished.connect(lambda _: setattr(self.pet, "hosting", self.guest is not None))
 
     def see_off(self, carry=False):
         g = self.guest

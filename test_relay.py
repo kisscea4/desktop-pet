@@ -2,7 +2,7 @@ import tempfile
 import threading
 import unittest
 
-from relay import INVITE, Folder, Web, sync
+from relay import INVITE, Folder, Web, pick, sync
 
 LOOK = {"pet": "rabbit"}
 
@@ -83,6 +83,13 @@ class RelayTest(unittest.TestCase):
         self.assertTrue(INVITE.match("토끼-AAAA2222@" + "AKfycb_x-" * 6))
         for bad in ("토끼-AAAA2222", "토끼-AAAA2222@https://evil.example/aaaaaaaaaaaaaaaa", "토끼-AAAA2222@a/../b" + "c" * 20):
             self.assertIsNone(INVITE.match(bad))
+
+    def test_pick(self):
+        code = "펭귄-AAAA2222@" + "AKfycb_x-" * 6
+        for text in (code, f"초대합니다.\n초대 코드: {code}\n", f"앞 {code} 뒤", f"({code})"):
+            self.assertEqual(pick(text), code)
+        for text in ("", None, "안녕하세요", "펭귄-AAAA2222", "a@b.com"):
+            self.assertEqual(pick(text), "")
 
     def test_long_text_is_cut(self):
         go(self.r, "a", 1, [note("b", "가" * 500)])

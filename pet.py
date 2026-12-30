@@ -31,7 +31,7 @@ import run
 import sprite
 import update
 import walk
-from notes import Post
+from notes import Post, Said
 from dialogs import DayDialog, NoteDialog, confirm, inform
 from flash import TEAMS, FlashWatch, Teams, open_teams
 from relay import Folder, Web
@@ -953,7 +953,7 @@ class Pet(QWidget):
             return []                          # 뿌리는 것과 겹치지 않게 다 뿌리고 나서 말한다
         if self.alert_at is not None:
             text, stay = self.alerts[0]
-            return wrap(text) + (["누르면 닫혀요"] if stay else ["더블클릭하면 열려요"] if text == TEAMS_TEXT else [])
+            return wrap(text) + (["누르면 답장해요 (동물을 누르면 닫혀요)"] if isinstance(text, Said) else ["누르면 닫혀요"] if stay else ["더블클릭하면 열려요"] if text == TEAMS_TEXT else [])
         if time.monotonic() - self.say_at < SAY_SEC and not self.coming(time.monotonic()):
             return [self.say]
         return [x for x in self.bubble_text() if x]
@@ -1100,6 +1100,10 @@ class Pet(QWidget):
         elif self.alert_at is not None:
             if self.teams_shown():             # 더블클릭인지 기다렸다가 닫는다
                 self.teams_click.start()
+            elif isinstance(self.alerts[0][0], Said) and self.bubble_rect.contains(start):
+                said = self.alerts[0][0]
+                self.alerts, self.alert_at = self.alerts[1:], None
+                self.post.answer_said(said)
             else:
                 self.dismiss()
         elif self.click_bubble(start):

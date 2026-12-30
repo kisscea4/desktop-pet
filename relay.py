@@ -106,6 +106,15 @@ class Folder:
                 pass
 
 
+FOUND = re.compile(r"[가-힣]{1,6}-[A-Z0-9]{6,12}@[A-Za-z0-9_-]{20,120}")
+
+
+def pick(text):
+    """받은 메시지에서 초대 코드만 골라낸다. 없으면 빈 글"""
+    m = FOUND.search(text or "")
+    return m[0] if m else ""
+
+
 INVITE = re.compile(r"^(.{6,24})@([A-Za-z0-9_-]{20,120})$")
 
 

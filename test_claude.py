@@ -54,6 +54,30 @@ class T(unittest.TestCase):
         self.assertTrue(any("업데이트" in x for x in t) and any("쪽지" in x for x in t))
         self.assertNotIn("사용량 보기", t)
 
+    def test_invite(self):
+        code, clip = "펭귄-AAAA2222@" + "AKfycb_x-" * 6, QApplication.clipboard()
+        self.addCleanup(clip.clear)
+        host, guest = self.make(pet.Pet), self.make(pet.Pet)
+        host.post.data["room"] = code
+        host.post.invite()
+        with mock.patch.object(guest.post, "join") as join:
+            guest.post.ask_room()
+            self.assertEqual(guest.dialog.room.text(), code)
+            guest.dialog.room.setText("")
+            guest.dialog.room.insert("")
+            guest.dialog.room.paste()              # 직접 붙여 넣어도 코드만 남는다
+            self.assertEqual(guest.dialog.room.text(), code)
+            guest.dialog.name.setText("손님")
+            guest.dialog.accept()
+            join.assert_called_once()
+        self.assertEqual(guest.post.data["room"], code)
+        clip.setText("비밀 메모")
+        other = self.make(pet.Pet)
+        other.post.data["room"] = ""
+        other.post.ask_room()
+        self.assertEqual(other.dialog.room.text(), "")
+        other.dialog.close()
+
     def test_connect(self):
         import monitor
         p = self.make(pet.Pet)

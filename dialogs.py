@@ -83,14 +83,15 @@ class NoteDialog(_Form):
 class RoomDialog(_Form):
     """쪽지 방에 들어가기: 닉네임과 방 코드"""
 
-    def __init__(self, name, room, new_code, why=""):
+    def __init__(self, name, room, new_code, why="", pick=lambda text: ""):
         super().__init__("쪽지 방")
         self.name, self.room = QLineEdit(name), QLineEdit(room)
         self.name.setMaxLength(10)
         self.name.setPlaceholderText("동료가 알아볼 이름")
-        self.room.setMaxLength(150)
+        self.room.setMaxLength(1000)               # 초대문을 통째로 붙여 넣어도 잘리지 않게
         self.room.setMinimumWidth(190)
-        self.room.setPlaceholderText("받은 초대 코드")
+        self.room.setPlaceholderText("받은 메시지를 붙여 넣으세요")
+        self.room.textEdited.connect(lambda s: self.room.setText(pick(s) or s))
         row, make = QHBoxLayout(), QPushButton("새 방 만들기")
         make.setAutoDefault(False)
         make.setVisible(new_code is not None)

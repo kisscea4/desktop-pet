@@ -109,6 +109,22 @@ class NotesTest(unittest.TestCase):
         snap(a, "5-reply")
         self.assertTrue(until(lambda: b.post.guest is None))
         self.assertFalse(b.hosting)
+        a.grab()                                             # 받아 온 답장의 말풍선을 눌러 이어서 답한다
+        at = QPointF(a.bubble_rect.center())
+        for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+            app.sendEvent(a, QMouseEvent(kind, at, QPointF(a.mapToGlobal(at.toPoint())), Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+        self.assertTrue(a.hosting)
+        until(lambda: False, .2)
+        snap(a.dialog, "10-type-home")
+        a.dialog.text.setText("1층에서 봐")
+        a.dialog.accept()
+        self.assertFalse(a.hosting)
+        self.assertTrue(until(lambda: self.standing("두리")))
+        self.assertEqual(b.post.guest["courier"].lines, ["1층에서 봐"])
+        self.press("두리", "답장…")
+        b.dialog.reject()                                    # 쓰다 닫으면 손님 말풍선이 다시 보인다
+        self.assertFalse(b.post.guest["courier"].typing)
+        self.press("두리", "확인")
 
     def test_everyone(self):
         a = self.pets["하나"]
@@ -132,8 +148,18 @@ class NotesTest(unittest.TestCase):
         g = a.post.guest["courier"]
         snap(g, "7-late")
         self.assertEqual((g.pet, g.title, g.lines), ("cat", "두리님의 답장", ["이제 봤어요"]))
-        self.press("하나", "확인")
-        self.assertTrue(until(lambda: a.post.guest is None))
+        b.alerts = []
+        self.assertTrue(until(lambda: b.post.guest is None))
+        self.press("하나", "답장…")                 # 답장에도 이어서 답할 수 있다
+        until(lambda: False, .2)
+        snap(a.dialog, "9-type")
+        self.assertEqual(a.dialog.values(), "")
+        a.dialog.text.setText("좋아 지금 가")
+        a.dialog.ok.click()
+        self.assertTrue(until(lambda: self.standing("두리")))
+        self.assertEqual(b.post.guest["courier"].lines, ["좋아 지금 가"])
+        self.press("두리", "확인")
+        self.assertTrue(until(lambda: a.post.guest is None and b.post.guest is None))
 
     def test_two_at_once_take_turns(self):
         b = self.pets["두리"]
@@ -195,6 +221,23 @@ class NotesTest(unittest.TestCase):
         d.post.enter(("넷째", ROOM))
         self.assertTrue(until(lambda: "넷째님이 들어왔어요" in self.text("하나")))
         self.assertTrue(until(lambda: any("3명" in x for x in self.text("두리2"))))
+
+    def test_rename_stays_in_room(self):
+        a, b = self.pets["하나"], self.pets["두리"]
+        link, seen = a.post.link, []
+        a.post.enter(("새이름", ROOM))
+        look = lambda: (seen.append([p["on"] for p in b.post.people if p["id"] == "id-a"]), any(p["name"] == "새이름" for p in b.post.people))[1]
+        self.assertTrue(until(look))
+        self.assertTrue(all(x == [True] for x in seen))      # 바꾸는 동안에도 상대 목록에서 사라지지 않는다
+        self.assertIs(a.post.link, link)
+        self.assertTrue(until(lambda: any("바꿨어요" in x for x in self.text("하나"))))
+        self.assertEqual(self.text("두리"), [])
+        a.post.enter(("두리", ROOM))                          # 이미 있는 이름
+        self.assertTrue(until(lambda: a.dialog is not None))
+        self.assertEqual(a.post.data["name"], "새이름")
+        a.dialog.close()
+        a.post.send("id-b", "아직 방에 있어")
+        self.assertTrue(until(lambda: self.standing("두리")))
 
     def test_menu_every_pet(self):
         import pets
