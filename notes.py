@@ -11,12 +11,12 @@ from datetime import datetime
 
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, Signal, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QPolygonF, QRegion
-from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QButtonGroup, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
 import pets
 import props
 import sprite
-from dialogs import RoomDialog, SendDialog
+from dialogs import RoomDialog
 from relay import INVITE, NAME_MAX, TEXT_MAX, Web, pick
 
 SPEED = 240                          # 배달할 때의 빠르기(px/초)
@@ -316,11 +316,14 @@ class Said(str):
     to = None
 
 
-class ReplyBubble(QDialog):
-    """동물 머리 위 말풍선 안에서 바로 쓰는 답장. at()은 (말풍선 꼬리의 x, 동물 머리의 y, 화면)"""
+class WriteBubble(QDialog):
+    """동물 머리 위 말풍선 안에서 바로 쓰는 쪽지와 답장. at()은 (말풍선 꼬리의 x, 동물 머리의 y, 화면)
+
+    people: 받는 사람 단추 [(아이디, 보이는 이름)]. 답장이면 비우고 text에 받은 글을 넣는다.
+    """
     PAD, TAIL = 14, 16
 
-    def __init__(self, title, text, style, at):
+    def __init__(self, title, text, style, at, people=()):
         super().__init__(None, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle(title)
@@ -330,20 +333,35 @@ class ReplyBubble(QDialog):
         self.setStyleSheet(f"* {{font-family:'Malgun Gothic'; font-size:9pt; color:{rgb(ink)};}}"
                            f"QLineEdit {{background:white; border:1px solid {rgb(edge)}; border-radius:6px; padding:4px 6px;}}"
                            f"QPushButton {{background:{rgb(trim)}; border:1px solid {rgb(edge)}; border-radius:7px; padding:3px 10px;}}"
-                           f"QPushButton:pressed {{background:{rgb(edge)}; color:white;}} QPushButton:disabled {{background:transparent;}}")
+                           f"QPushButton:pressed, QPushButton:checked {{background:{rgb(edge)}; color:white;}} QPushButton:disabled {{background:transparent;}}")
         box, row = QVBoxLayout(self), QHBoxLayout()
         box.setContentsMargins(self.PAD + 4, self.PAD, self.PAD + 6, self.PAD + self.TAIL)
         box.setSpacing(6)
         for line, css in ((title, "font-size:8pt;"), (text, "font-size:10pt; font-weight:bold;")):
+            if not line:
+                continue
             label = QLabel(line)
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
             label.setStyleSheet(css)
             box.addWidget(label)
+        self.to, grid = QButtonGroup(self), QGridLayout()
+        grid.setSpacing(5)
+        for i, (key, name) in enumerate(people):
+            b = QPushButton(name.replace("&", "&&"))
+            b.setCheckable(True)
+            b.setAutoDefault(False)
+            b.setProperty("to", key)
+            b.clicked.connect(lambda: self.text.setFocus())
+            self.to.addButton(b)
+            grid.addWidget(b, i // 3, i % 3)
+        if people:
+            self.to.buttons()[0].setChecked(True)
+            box.addLayout(grid)
         self.text = QLineEdit()
         self.text.setMaxLength(TEXT_MAX)
-        self.text.setPlaceholderText("답장 쓰고 Enter")
-        self.text.setFixedWidth(230)
+        self.text.setPlaceholderText("쓰고 Enter" if people else "답장 쓰고 Enter")
+        self.text.setMinimumWidth(230)
         box.addWidget(self.text)
         self.ok, no = QPushButton("보내기"), QPushButton("닫기")
         self.ok.setEnabled(False)
@@ -359,7 +377,8 @@ class ReplyBubble(QDialog):
         self.follow = QTimer(self, interval=40, timeout=self.place)
 
     def values(self):
-        return self.text.text().strip()
+        text, to = self.text.text().strip(), self.to.checkedButton()
+        return (to.property("to"), text) if to else text
 
     def place(self):
         x, y, area = self.at()
@@ -530,7 +549,11 @@ class Post(QObject):
     def ask_send(self):
         on = [p for p in self.people if p["on"]]
         if on:
-            self.pet.ask(SendDialog([(p["id"], self.label(p)) for p in on] + ([("*", f"모두에게 ({len(on)}명)")] if len(on) > 1 else [])), lambda v: self.send(*v))
+            pet, one = self.pet, len(on) == 1
+            people = [(p["id"], p["name"]) for p in on] + ([] if one else [("*", f"모두 ({len(on)}명)")])
+            d = self.bubble("누구에게 보낼까요?", "", pet, people)
+            self.hold(d)
+            pet.ask(d, lambda v: self.send(*v))
 
     def send(self, to, text):
         text = clean(text, TEXT_MAX)
@@ -692,16 +715,22 @@ class Post(QObject):
 
     def write(self, m, who, done):
         """who(동물) 머리 위에 답장 말풍선을 띄운다."""
-        style = props.bubble_style(who.pet, sprite.THEMES[who.theme][1], who.color)
-        d = ReplyBubble(f"{m['name']}님에게 답장", m["text"], style, lambda: (who.x + who.size_px()[0] / 2, who.y0 - 2, who.screen()))
+        d = self.bubble(f"{m['name']}님에게 답장", m["text"], who)
         self.pet.ask(d, done)
         return d
 
-    def answer_said(self, said):
-        """내 동물이 받아 온 답장에 이어서 답한다. 쓰는 동안 내 동물은 제자리에 있는다."""
+    def bubble(self, title, text, who, people=()):
+        style = props.bubble_style(who.pet, sprite.THEMES[who.theme][1], who.color)
+        return WriteBubble(title, text, style, lambda: (who.x + who.size_px()[0] / 2, who.y0 - 2, who.screen()), people)
+
+    def hold(self, d):
+        """말풍선에 쓰는 동안 내 동물은 제자리에 있는다."""
         self.pet.hosting = True
-        d = self.write(said.to, self.pet, lambda text: self.reply(said.to, text))
         d.finished.connect(lambda _: setattr(self.pet, "hosting", self.guest is not None))
+
+    def answer_said(self, said):
+        """내 동물이 받아 온 답장에 이어서 답한다."""
+        self.hold(self.write(said.to, self.pet, lambda text: self.reply(said.to, text)))
 
     def see_off(self, carry=False):
         g = self.guest

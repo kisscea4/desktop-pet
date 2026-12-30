@@ -128,7 +128,17 @@ class NotesTest(unittest.TestCase):
 
     def test_everyone(self):
         a = self.pets["하나"]
-        a.post.send("*", "점심 뭐 먹을까요?")
+        a.post.ask_send()
+        until(lambda: False, .2)
+        d = a.dialog
+        snap(d, "11-send")
+        self.assertEqual(sorted(b.text() for b in d.to.buttons()), ["두리", "모두 (2명)", "세찌"])
+        self.assertTrue(a.hosting)
+        self.assertFalse(d.ok.isEnabled())
+        d.to.buttons()[-1].click()
+        d.text.setText("점심 뭐 먹을까요?")
+        d.ok.click()
+        self.assertFalse(a.hosting)
         self.assertTrue(until(lambda: self.standing("두리") and self.standing("세찌")))
         self.press("두리", "좋아!")
         self.press("세찌", "나중에")

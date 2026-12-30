@@ -1,6 +1,6 @@
 """알림에 쓰는 작은 입력 창들."""
 from PySide6.QtCore import Qt, QTime
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPushButton, QTimeEdit)
 
 NOTE_MAX = 40
@@ -113,29 +113,6 @@ class RoomDialog(_Form):
 
     def values(self):
         return self.name.text().strip(), self.room.text().strip()
-
-
-class SendDialog(_Form):
-    """받는 사람과 짧은 글. people: [(아이디, 보이는 이름)]"""
-
-    def __init__(self, people, title="쪽지 보내기", limit=60):
-        super().__init__(title)
-        self.to, self.text = QComboBox(), QLineEdit()
-        for key, label in people:
-            self.to.addItem(label, key)
-        self.text.setMaxLength(limit)
-        self.text.setMinimumWidth(270)
-        self.text.setPlaceholderText("예: 커피 마시러 갈래?")
-        self.form.addRow("받는 사람", self.to)
-        self.form.addRow("쪽지", self.text)
-        self.finish()
-        self.save.setText("보내기")
-        self.save.setEnabled(False)
-        self.text.textChanged.connect(lambda s: self.save.setEnabled(bool(s.strip())))
-        self.text.setFocus()
-
-    def values(self):
-        return self.to.currentData(), self.text.text().strip()
 
 
 def confirm(text, yes, no):
