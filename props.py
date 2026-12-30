@@ -4,9 +4,10 @@ from functools import lru_cache
 
 from PIL import Image
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QPainter
 
 import effects
+import pets
 from pets import is_traced, COLORS, C, GOLD, K, PINK, RED, WHT
 
 TRICK_SEC = {"whale": effects.JUMP_SEC, "bee": 4.3, "hamster": 4.3, "penguin": effects.JUMP_SEC, "monkey": 6, "rabbit": 4.8, "cat": 5, "squirrel": 5}
@@ -25,7 +26,10 @@ if SLIDER:
 RUNNER = is_traced("hamster")                  # 따온 햄스터는 받침대가 있는 쳇바퀴에서 옆모습으로 달린다
 if RUNNER:
     TRICK_SEC["hamster"] = 7
-STILL = (("penguin",) if SLIDER else ()) + (("hamster",) if RUNNER else ()) + ("monkey", "rabbit", "cat", "squirrel")               # 재주를 부리는 동안 제자리에 있는 동물
+RIDER = is_traced("capybara")                  # 카피바라는 거북이를 타고 다녀온다
+if RIDER:
+    TRICK_SEC["capybara"] = 10.4
+STILL = (("capybara",) if RIDER else ()) + (("penguin",) if SLIDER else ()) + (("hamster",) if RUNNER else ()) + ("monkey", "rabbit", "cat", "squirrel")               # 재주를 부리는 동안 제자리에 있는 동물
 DUST, SAND = (214, 196, 168), (240, 228, 206)
 ORANGE, LEAF, LEAF2 = (246, 140, 50), (84, 176, 88), (46, 134, 78)
 EAT = 3.5                                  # 다람쥐가 도토리를 먹기 시작하는 시각
@@ -161,10 +165,18 @@ def _drop():
     return c.im
 
 
-MAKE = {"drop": _drop, "palm": _palm, "banana": _banana, "bunch3": lambda: _bunch(3), "bunch2": lambda: _bunch(2), "carrot": _carrot,
+def _mandarin():
+    c = C(9, 9)
+    c.e((1, 2, 7, 7), ORANGE)
+    c.r((2, 3, 3, 3), (255, 206, 140))
+    c.p([(4, 1), (7, 0), (7, 1), (5, 2)], LEAF2)
+    return c.im
+
+
+MAKE = {"mandarin": _mandarin, "drop": _drop, "palm": _palm, "banana": _banana, "bunch3": lambda: _bunch(3), "bunch2": lambda: _bunch(2), "carrot": _carrot,
         "carrot1": lambda: _carrot(1), "carrot2": lambda: _carrot(2), "small_carrot": _small_carrot, "leaf": _leaf, "seed": _seed,
         "fish": _fish, "honey": _honey, "blossom": _blossom, "bed": _bed, "yarn0": _yarn, "yarn1": lambda: _yarn(1), "small_yarn": _small_yarn, "acorn": _acorn, "maple": _maple, "heart": _heart}
-THROW = {"bee": ("honey", "blossom"), "hamster": ("seed",), "penguin": ("fish",), "monkey": ("banana",), "rabbit": ("small_carrot",), "cat": ("small_yarn",),
+THROW = {"capybara": ("mandarin",), "bee": ("honey", "blossom"), "hamster": ("seed",), "penguin": ("fish",), "monkey": ("banana",), "rabbit": ("small_carrot",), "cat": ("small_yarn",),
          "squirrel": ("acorn", "acorn", "maple")}
 
 
@@ -185,6 +197,7 @@ def stamp(p, name, x, y, c, flip=False):
 # ── 말풍선 ──
 # 바탕, 테두리, 안쪽 아래 무늬, 글자, 모서리에 다는 것. 고래는 몸 색을 따라간다
 BUBBLES = {
+    "capybara": ((255, 243, 228), (150, 88, 54), (255, 214, 160), (86, 48, 28), "mandarin"),
     "bee": ((255, 243, 196), (150, 98, 30), (255, 208, 84), (84, 54, 24), "honey"),
     "hamster": ((255, 246, 230), (176, 112, 58), (246, 214, 170), (92, 58, 34), "seed"),
     "penguin": ((240, 248, 255), (52, 72, 124), (196, 220, 244), (34, 48, 92), "fish"),
@@ -276,6 +289,8 @@ def pose(pet, t, c, room, wide):
         back = effects._smooth((end - .1 - t) / .8)
         return min(18, wide - 22) * effects._smooth(jump) * back, 20 * math.sin(math.pi * jump), -14 * math.cos(math.pi * jump) * (0 < jump < 1), \
             "hug" if jump == 1 and t < end - .9 else ""
+    if pet == "capybara":
+        return ride(t)
     if pet == "squirrel" and GLIDER:
         return glide(t, room)
     if pet == "squirrel":
@@ -714,6 +729,89 @@ def trunk(room):
     return max(40, min(74, int(room) - 18))
 
 
+# 거북이 타기: 발밑에서 거북이가 솟아 태운다 → 느릿느릿 걷는 동안 콧물 방울이 숨 쉬듯 커졌다 작아진다 → 멈추면 방울이 크게 부풀다 톡 터진다 → 화들짝 → 내려 주고 거북이는 들어간다
+RISEN, SET_OFF, HALT, POP, SINK, LANDED = 1.3, 1.6, 7.6, 8.3, 8.8, 9.6
+AMBLE = ((0, 0), (SET_OFF, 0), (HALT, 60), (10.4, 60))
+SEAT, DEEP = 15, 19                            # 등에 앉은 높이, 거북이가 다 숨는 깊이(칸)
+BREATH = 2                                     # 한 숨(초)
+NOSE = (16.3, 16.7)                            # 앉은 자리에서 콧구멍까지 (앞으로, 위로)
+
+
+def ambled(t):
+    """재주를 시작하고 t초 동안 거북이가 나아간 칸 수"""
+    return 60 * ramp(t, SET_OFF, HALT)
+
+
+def risen(t):
+    """거북이가 바닥 위로 올라온 정도 0~1"""
+    return effects._smooth(ramp(t, .35, RISEN)) * effects._smooth(ramp(-t, -LANDED, -SINK))
+
+
+def ride(t):
+    up = max(0, SEAT - DEEP * (1 - risen(t)))
+    if t < .5:
+        return 0, up, 3 * math.sin(t * 24) * ramp(t, .2, .3) * ramp(-t, -.5, -.4), "stand"
+    if t < LANDED:
+        step = ambled(t) * math.pi / 5.33      # 거북이 걸음에 맞춰 흔들린다
+        start = 4 * math.sin(math.pi * ramp(t, POP, POP + .3))
+        return 0, up - .5 * abs(math.sin(step)) + start, 1.6 * math.sin(step), "ride"
+    return 0, 3 * math.sin(math.pi * ramp(t, LANDED, LANDED + .3)), 0, "front"
+
+
+def puffed(t):
+    """콧물 방울의 반지름(칸). 없으면 0"""
+    if not SET_OFF <= t < POP:
+        return 0
+    if t < HALT:
+        return .7 + 2.2 * math.sin(math.pi * (t - SET_OFF) / BREATH) ** 2
+    return .7 + 3.6 * effects._smooth(ramp(t, HALT, POP - .1))
+
+
+@lru_cache(64)
+def _turtle(step, big, flip):
+    im = pets.traced.turtle(step, big)
+    q = QImage(im.tobytes(), im.width, im.height, im.width * 4, QImage.Format.Format_RGBA8888).copy()
+    return q.flipped(Qt.Orientation.Horizontal) if flip else q
+
+
+def shell(p, t, x, foot, c, d):
+    k = risen(t)
+    if k <= 0:
+        return
+    big = max(2, math.ceil(c * p.device().devicePixelRatioF()))
+    p.save()
+    p.setClipRect(QRectF(0, 0, 9999, foot))
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    p.drawImage(QRectF(x - 20 * c, foot - DEEP * k * c, 40 * c, DEEP * c), _turtle(int(ambled(t) * 1.5) % 8, big, d < 0))
+    p.restore()
+    if t < RISEN or SINK < t:                  # 드나들 때 이는 먼지
+        for i in range(8):
+            s = (t * 1.9 + i * .31) % 1
+            effects._cell(p, x + (1 if i % 2 else -1) * (15 + 9 * s) * c, foot - (1 + 5 * s * (1 - s) * (1 + i % 3)) * c, c * (1.5 - s), DUST if i % 3 else SAND)
+
+
+def snot(p, t, x, foot, c, d):
+    up = ride(t)[1]
+    nx, ny, r = x + NOSE[0] * d * c, foot - (up + NOSE[1]) * c, puffed(t)
+    if r:
+        u, n = c / 3, round(r * 3)             # 그림과 같은 잔 도트로 그린다
+        cx, high = nx + (n + 1) * d * u, max(1, n // 4)
+        for j in range(-n, n + 1):
+            half = round(math.sqrt((n + .4) ** 2 - j * j))
+            for i in range(-half, half + 1):
+                rim = (abs(i) + 1) ** 2 + j * j > (n + .4) ** 2 or i * i + (abs(j) + 1) ** 2 > (n + .4) ** 2
+                lit = n // 4 <= i < n // 4 + high and -n // 2 - high < j <= -n // 2
+                col = (92, 146, 208) if rim else (255, 255, 255) if lit else (122, 186, 244) if j > n * .45 else (184, 224, 252)
+                l, top = round(cx + (i * d - .5) * u), round(ny + (j - .5) * u)
+                p.fillRect(QRectF(l, top, round(cx + (i * d + .5) * u) - l, round(ny + (j + .5) * u) - top), QColor(*col))
+    elif 0 <= t - POP < .4:                    # 톡
+        k = (t - POP) / .4
+        for i in range(9):
+            a = i * 2 * math.pi / 9
+            far = 3.5 + 6 * k
+            effects._cell(p, nx + (4 * d + far * math.cos(a)) * c, ny + (far * math.sin(a) + 5 * k * k) * c, c * (1.3 - .7 * k), (122, 186, 244) if i % 2 else (210, 236, 255))
+
+
 def scenery(p, pet, t, x, foot, c, d, back, room, wide):
     """재주에 쓰는 소품. back이면 동물 뒤, 아니면 앞. (x, foot): 발밑 가운데, d: 바라보는 쪽"""
     p.setPen(Qt.PenStyle.NoPen)
@@ -802,6 +900,8 @@ def scenery(p, pet, t, x, foot, c, d, back, room, wide):
             p.setOpacity(1)
         effects._drops(p, effects.SPLASH, t - 2.6, x + reach * d * c, foot - c, c, DUST, (236, 96, 128), foot)
 
+    elif pet == "capybara":
+        shell(p, t, x, foot, c, d) if back else snot(p, t, x, foot, c, d)
     elif pet == "squirrel" and GLIDER:
         if back:
             tree(p, t, x, foot, c, d, room)

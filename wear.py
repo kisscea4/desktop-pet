@@ -2,7 +2,7 @@
 from PIL import Image, ImageChops, ImageDraw
 
 COL = {"Y": (255, 205, 72), "G": (214, 148, 40), "R": (220, 62, 70), "r": (170, 40, 54), "k": (54, 48, 80), "n": (88, 80, 122), "b": (124, 74, 44),
-       "c": (92, 52, 32), "w": (250, 246, 238), "g": (74, 150, 84), "d": (44, 104, 62), "o": (244, 140, 50), "O": (206, 104, 34), "s": (76, 70, 78), "t": (222, 170, 96), "B": (78, 146, 222), "D": (50, 104, 176)}
+       "c": (92, 52, 32), "w": (250, 246, 238), "g": (74, 150, 84), "d": (44, 104, 62), "o": (244, 140, 50), "O": (206, 104, 34), "s": (76, 70, 78), "t": (222, 170, 96), "B": (78, 146, 222), "D": (50, 104, 176), "u": (212, 214, 224)}
 ART = {
     "crown": ("Y...Y...Y", "YY.YYY.YY", "YYYYYYYYY", "YYRYYYRYY", "GGGGGGGGG"),
     "tophat": ("..knkkkkk..", "..knkkkkk..", "..knkkkkk..", "..RRRRRRR..", "..rrrrrrr..", "kkkkkkkkkkk"),
@@ -14,17 +14,20 @@ ART = {
     "seed": ("..s..", ".sws.", ".sws.", "sswss", ".sws.", "..s.."),
     "acorn": ("...c...", ".ccbcc.", "ccbcbcc", ".tttttt"[:7], ".ttttO.", "..ttO..", "...t..."),
     "bow": ("R...R", "RRrRR", "R...R"),
+    "mandarin": ("...dgg", "...dg.", ".oooo.", "owoooo", "oooooo", "oooooO", ".oOOO."),
+    "towel": (".wwwwwwww.", "wwwwwwwwww", "BBBBBBBBBB", "wwwwwwwwwu", "uuuuuuuuuu"),
     "knot": ("BB..", "DBB.", ".DB.", "DBB.", "BB.."),
 }
-CAPE = {"cat": (150, 62, 122), "rabbit": (74, 88, 176), "hamster": (214, 60, 66), "penguin": (124, 76, 186), "squirrel": (42, 124, 98)}
-HAT = {"cat": "feather", "rabbit": "tophat", "squirrel": "robin", "penguin": "crest"}
+CAPE = {"cat": (150, 62, 122), "rabbit": (74, 88, 176), "hamster": (214, 60, 66), "penguin": (124, 76, 186), "squirrel": (42, 124, 98), "capybara": (52, 112, 168), "capyride": (52, 112, 168)}
+HAT = {"cat": "feather", "rabbit": "tophat", "squirrel": "robin", "penguin": "crest", "capybara": "towel", "capyride": "towel"}
 # 옆(0)과 정면(1): 모자 밑변의 가운데, 손이나 목의 가운데, 망토
-TOP = {"cat": ((17, 7), (27, 7)), "rabbit": ((21, 12), (27, 11)), "hamster": ((20, 13), (27, 9)), "penguin": ((26, 6), (27, 6)), "squirrel": ((32, 8), (38, 8))}
-HAND = {"cat": ((18, 25), (27, 23)), "rabbit": ((14, 22), (27, 28)), "hamster": ((14, 26), (27, 28)), "penguin": ((26, 25), (32, 25)), "squirrel": ((29, 23), (38, 23))}
+TOP = {"cat": ((17, 7), (27, 7)), "rabbit": ((21, 12), (27, 11)), "hamster": ((20, 13), (27, 9)), "penguin": ((26, 6), (27, 6)), "squirrel": ((32, 8), (38, 8)), "capybara": ((22, 8), (27, 7)), "capyride": ((19, 11),)}      # capyride: 거북이에 탄 카피바라
+HAND = {"cat": ((18, 25), (27, 23)), "rabbit": ((14, 22), (27, 28)), "hamster": ((14, 26), (27, 28)), "penguin": ((26, 25), (32, 25)), "squirrel": ((29, 23), (38, 23)), "capybara": ((20, 26), (27, 26)), "capyride": ((20, 26),)}
 BACK = {"cat": ((26, 16), (41, 16), (44, 24), (30, 26), (24, 22)), "rabbit": ((28, 17), (38, 17), (43, 25), (33, 29), (26, 23)),
         "hamster": ((31, 18), (38, 17), (42, 25), (33, 28), (27, 25)), "penguin": ((27, 17), (38, 14), (43, 30), (33, 34), (28, 27)),
-        "squirrel": ((40, 12), (48, 14), (53, 29), (46, 35), (41, 23))}
-SIDES = {"cat": (19, 35, 21), "rabbit": (19, 35, 25), "hamster": (17, 37, 26), "penguin": (17, 37, 21), "squirrel": (29, 47, 21)}      # 정면 망토: 왼쪽, 오른쪽, 어깨 높이
+        "squirrel": ((40, 12), (48, 14), (53, 29), (46, 35), (41, 23)),
+        "capybara": ((31, 14), (38, 14), (43, 23), (36, 29), (30, 23)), "capyride": ((27, 14), (35, 15), (42, 22), (36, 29), (27, 22))}
+SIDES = {"cat": (19, 35, 21), "rabbit": (19, 35, 25), "hamster": (17, 37, 26), "penguin": (17, 37, 21), "squirrel": (29, 47, 21), "capybara": (13, 41, 17)}      # 정면 망토: 왼쪽, 오른쪽, 어깨 높이
 BAND = {("hamster", 0): ((12, 16), (31, 16), (31, 17), (12, 17)), ("hamster", 1): ((14, 11), (40, 11), (40, 12), (14, 12)),
         ("cat", 0): ((26, 18), (27, 19), (18, 25), (16, 23)), ("cat", 1): ((20, 20), (34, 20), (34, 21), (20, 21)),
         ("penguin", 0): ((14, 20), (27, 20), (30, 18), (31, 20), (28, 22), (14, 22)), ("penguin", 1): ((18, 20), (36, 20), (36, 22), (18, 22))}
@@ -74,6 +77,8 @@ def put(im, pet, front, stage, q, dy, cape=True, belly=False):
             d.rectangle((hx - 2, hy + 2, hx + 1, hy + 2), fill=COL["w"] + (255,))
             add(a)
             band(COL["R"])
+        elif pet in ("capybara", "capyride"):  # 머리에 얹은 귤
+            stamp("mandarin", tx, ty + 1)
         else:
             stamp({"rabbit": "carrot", "hamster": "seed", "squirrel": "acorn"}[pet], hx, hy + 3)
     elif stage == 2:

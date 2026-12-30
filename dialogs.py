@@ -1,6 +1,7 @@
 """알림에 쓰는 작은 입력 창들."""
 from PySide6.QtCore import Qt, QTime
-from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QTimeEdit
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+                               QPushButton, QTimeEdit)
 
 NOTE_MAX = 40
 
@@ -77,3 +78,77 @@ class NoteDialog(_Form):
 
     def values(self):
         return self.edit.time().toString("HH:mm"), self.text.text().strip()
+
+
+class RoomDialog(_Form):
+    """쪽지 방에 들어가기: 닉네임과 방 코드"""
+
+    def __init__(self, name, room, new_code, why=""):
+        super().__init__("쪽지 방")
+        self.name, self.room = QLineEdit(name), QLineEdit(room)
+        self.name.setMaxLength(10)
+        self.name.setPlaceholderText("동료가 알아볼 이름")
+        self.room.setMaxLength(150)
+        self.room.setMinimumWidth(190)
+        self.room.setPlaceholderText("받은 초대 코드")
+        row, make = QHBoxLayout(), QPushButton("새 방 만들기")
+        make.setAutoDefault(False)
+        make.setVisible(new_code is not None)
+        make.clicked.connect(lambda: self.room.setText(new_code()))
+        row.addWidget(self.room)
+        row.addWidget(make)
+        self.form.addRow("닉네임", self.name)
+        self.form.addRow("초대 코드", row)
+        self.form.addRow(QLabel(why or "같은 초대 코드를 넣은 사람끼리 쪽지를 주고받아요.\n코드는 같이 쓸 사람에게만 알려 주세요."))
+        self.finish()
+        self.save.setText("들어가기")
+        for x in (self.name, self.room):
+            x.textChanged.connect(self.check)
+        self.check()
+        (self.room if name else self.name).setFocus()
+
+    def check(self):
+        self.save.setEnabled(bool(self.name.text().strip()) and len(self.room.text().strip()) >= 6)
+
+    def values(self):
+        return self.name.text().strip(), self.room.text().strip()
+
+
+class SendDialog(_Form):
+    """받는 사람과 짧은 글. people: [(아이디, 보이는 이름)]"""
+
+    def __init__(self, people, title="쪽지 보내기", limit=60):
+        super().__init__(title)
+        self.to, self.text = QComboBox(), QLineEdit()
+        for key, label in people:
+            self.to.addItem(label, key)
+        self.text.setMaxLength(limit)
+        self.text.setMinimumWidth(270)
+        self.text.setPlaceholderText("예: 커피 마시러 갈래?")
+        self.form.addRow("받는 사람", self.to)
+        self.form.addRow("쪽지", self.text)
+        self.finish()
+        self.save.setText("보내기")
+        self.save.setEnabled(False)
+        self.text.textChanged.connect(lambda s: self.save.setEnabled(bool(s.strip())))
+        self.text.setFocus()
+
+    def values(self):
+        return self.to.currentData(), self.text.text().strip()
+
+
+def confirm(text, yes, no):
+    """예/아니요를 묻는다. yes를 눌렀으면 True"""
+    box = QMessageBox(QMessageBox.Icon.Question, "바탕화면 동물", text)
+    box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+    ok = box.addButton(yes, QMessageBox.ButtonRole.YesRole)
+    box.addButton(no, QMessageBox.ButtonRole.NoRole)
+    box.setDefaultButton(ok)
+    box.exec()
+    return box.clickedButton() is ok
+
+
+def inform(text):
+    box = QMessageBox(QMessageBox.Icon.Information, "바탕화면 동물", text)
+    box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+    box.exec()

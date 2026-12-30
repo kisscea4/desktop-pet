@@ -325,6 +325,16 @@ if traced:                                     # 그림 그대로가 첫 색이�
         COLORS[_pet]["cheese"] = ("원본",) + COLORS[_pet]["cheese"][1:]
 
 
+if traced:                                     # 카피바라는 따온 그림으로만 있다
+    PETS["capybara"] = ("카피바라", None, ("아기 카피바라", "귤 카피바라", "온천 카피바라", "카피바라 왕"), "거북이 타기", "귤 뿌리기")
+    COLORS["capybara"] = {"brown": ("원본", (224, 143, 92), (252, 188, 146), (170, 96, 66)),
+                          "choco": ("초코", (150, 104, 82), (190, 146, 120), (104, 70, 56)),
+                          "gray": ("회색", (160, 162, 176), (204, 206, 216), (112, 114, 132)),
+                          "cream": ("크림", (242, 214, 172), (255, 238, 208), (204, 164, 120)),
+                          "pink": ("분홍", (246, 164, 184), (255, 208, 218), (206, 112, 140))}
+    walk.SIDE["capybara"], walk.PACE["capybara"] = None, .42
+
+
 def is_traced(pet):
     return bool(traced) and pet in traced.SPRITES
 
@@ -355,7 +365,7 @@ def tint(im, pet, color):
 def draw(pet, t=0, eye="open", stage=0, white=False, pose="", color=None):
     """완성된 한 장면. pose: ""|climb|hold|dig|rest|crouch|hug|juggle|full|walk(옆모습)|look(정면)|run(이쪽으로 뛰어오기. 네발 동물은 이것만 그림이 더 크다), white: 진화할 때의 하얀 실루엣. 발이 그림 맨 아래에 닿는다."""
     if is_traced(pet):
-        return traced.draw(pet, pose if pose in ("walk", "stand", "run") or pose == "glide" and pet == "squirrel" or pose == "leap" and pet == "cat" else "front", t, eye, white, COLORS[pet][color][1:] if color in COLORS[pet] and color != first_color(pet) else None, stage)
+        return traced.draw(pet, pose if pose in ("walk", "stand", "run") or pose == "glide" and pet == "squirrel" or pose == "leap" and pet == "cat" or pose == "ride" and pet == "capybara" else "front", t, eye, white, COLORS[pet][color][1:] if color in COLORS[pet] and color != first_color(pet) else None, stage)
     if pose == "run" and pet in run.RUNNERS:
         table = dict(zip(COLORS[pet][first_color(pet)][1:], COLORS[pet].get(color, COLORS[pet][first_color(pet)])[1:]))
         return run.draw(pet, tint(PETS[pet][1](stage, 0, eye, pose), pet, color), stage, t, lambda c: table.get(c, c))
