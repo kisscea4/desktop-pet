@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 REPO = "kisscea4/desktop-pet"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 PAGE = f"https://github.com/{REPO}/releases/latest"
@@ -152,7 +152,7 @@ class Updater(QObject):
         elif self.new:
             m.addAction(f"업데이트 (새 버전 {self.new['version']} 있어요)", self.start)
         else:
-            m.addAction(f"업데이트 확인 (지금 {VERSION})", lambda: self.look(True)).setEnabled(not self.busy)
+            m.addAction(f"업데이트 (지금 {VERSION})", lambda: self.look(True)).setEnabled(not self.busy)
 
     def work(self, job):
         self.busy = True
@@ -178,6 +178,7 @@ class Updater(QObject):
             os.startfile(PAGE)
         elif not self.busy:
             self.pct = 0
+            self.pet.tell(f"새 버전 {self.new['version']}을 받고 있어요. 다 받으면 다시 켜져요")
             self.work(lambda: fetch(self.new, self.home, lambda p: setattr(self, "pct", p)))
 
     def finished(self, out):
@@ -196,5 +197,7 @@ class Updater(QObject):
                 self.pet.tell("새 버전을 확인하지 못했어요. 나중에 다시 해 주세요")
         else:
             self.new = out
-            if self.asked:
-                self.pet.tell(f"새 버전 {out['version']}이 있어요. 메뉴에서 업데이트를 눌러 주세요" if out else "지금이 가장 새 버전이에요")
+            if self.asked and out:             # 메뉴를 눌렀으면 더 묻지 않고 바로 바꾼다
+                self.start()
+            elif self.asked:
+                self.pet.tell("지금이 가장 새 버전이에요")

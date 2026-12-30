@@ -116,25 +116,30 @@ class T(unittest.TestCase):
     def test_updater(self):
         p = self.make(pet.Pet)
         u = p.updater
-        for answer, word in ((None, "가장 새"), ({"version": "9.0.0"}, "9.0.0"), (OSError("x"), "확인하지 못")):
+        for answer, word in ((None, "가장 새"), (OSError("x"), "확인하지 못")):
             p.alerts = []
             with mock.patch.object(pet.update, "check", side_effect=[answer]):
                 u.look(True)
                 spin()
             self.assertIn(word, p.alerts[0][0])
-        u.new = {"version": "9.0.0"}
+        with mock.patch.object(pet.update, "check", return_value={"version": "9.0.0"}):
+            u.look(False)                      # 하루 한 번 보는 것만으로는 바꾸지 않는다
+            spin()
+        self.assertIsNone(u.pct)
+        pet.update.launch.assert_not_called()
         self.assertIn("업데이트 (새 버전 9.0.0 있어요)", self.texts(p))
         u.frozen = True
-        with mock.patch.object(pet.update, "fetch", return_value=Path("new.exe")):
-            u.start()
-            spin()
+        u.new = None
+        with mock.patch.object(pet.update, "check", return_value={"version": "9.0.0"}), mock.patch.object(pet.update, "fetch", return_value=Path("new.exe")):
+            u.look(True)                       # 한 번 누르면 확인부터 바꾸기까지 이어진다
+            spin(.4)
         self.assertEqual(pet.update.launch.call_args[0][0][1], "--finish")
         p.leave_app.assert_called_once()
         p.alerts = []
         with mock.patch.object(pet.update, "fetch", side_effect=ValueError("다름")):
             u.start()
             spin()
-        self.assertIn("그대로", p.alerts[0][0])
+        self.assertIn("그대로", p.alerts[-1][0])
 
 
 if __name__ == "__main__":
